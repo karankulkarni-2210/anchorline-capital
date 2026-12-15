@@ -23,7 +23,8 @@ export async function reconcile(c: ReconcileCtx) {
   const { db, env, broker } = c;
   const now = c.now?.() ?? new Date();
   const account = await broker.account();
-  if (account.id !== c.expectedAccountId) {
+  // Accept the internal UUID or the "PA..." account number the Alpaca dashboard shows.
+  if (account.id !== c.expectedAccountId && account.account_number !== c.expectedAccountId) {
     await openIncident(db, env, { key: "account_mismatch", severity: "critical", dependency: "alpaca", message: "Broker account does not match the configured paper account", effect: "All new entries frozen", freezes: true, recovery: "Correct EXPECTED_PAPER_ACCOUNT_ID or keys, then resolve manually" });
     throw new Error("account mismatch");
   }

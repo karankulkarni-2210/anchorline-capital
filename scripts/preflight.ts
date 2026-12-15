@@ -23,7 +23,7 @@ async function probe(name: string, needs: (keyof typeof cfg)[], fn: () => Promis
 }
 const A = ["ALPACA_KEY_ID", "ALPACA_SECRET_KEY"] as (keyof typeof cfg)[];
 const b = cfg.ALPACA_KEY_ID ? alpaca(cfg.ALPACA_KEY_ID, cfg.ALPACA_SECRET_KEY!, cfg.ALPACA_DATA_FEED) : null;
-await probe("broker.account_id_matches_expected_paper", [...A, "EXPECTED_PAPER_ACCOUNT_ID"], async () => { const a = await b!.account(); if (a.id !== cfg.EXPECTED_PAPER_ACCOUNT_ID) throw new Error(`account id …${String(a.id).slice(-4)} != expected`); return `status=${a.status} equity=${a.equity} cash=${a.cash} trading_blocked=${a.trading_blocked} account …${String(a.account_number).slice(-4)}`; });
+await probe("broker.account_id_matches_expected_paper", [...A, "EXPECTED_PAPER_ACCOUNT_ID"], async () => { const a = await b!.account(); if (a.id !== cfg.EXPECTED_PAPER_ACCOUNT_ID && a.account_number !== cfg.EXPECTED_PAPER_ACCOUNT_ID) throw new Error(`account id …${String(a.id).slice(-4)} != expected`); return `status=${a.status} equity=${a.equity} cash=${a.cash} trading_blocked=${a.trading_blocked} account …${String(a.account_number).slice(-4)}`; });
 await probe("broker.clock", A, async () => JSON.stringify(await b!.clock()));
 await probe("broker.calendar", A, async () => { const c = await b!.calendar(cfg.PILOT_START_ET, cfg.PILOT_END_ET); return c.map((s: any) => `${s.date} ${s.open}-${s.close}`).join(", "); });
 await probe("broker.positions", A, async () => `${(await b!.positions()).length} positions`);
