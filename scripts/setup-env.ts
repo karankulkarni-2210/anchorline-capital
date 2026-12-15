@@ -10,6 +10,16 @@ const ENV = new URL("../.env", import.meta.url), TEMPLATE = new URL("../.env.exa
 // Template defaults first (SMTP/IMAP hosts, squad address, feed), then whatever .env already holds.
 const vals = new Map([...parseEnv(readFileSync(TEMPLATE, "utf8")), ...[...parseEnv(existsSync(ENV) ? readFileSync(ENV, "utf8") : "")].filter(([, v]) => v)]);
 
+// Non-interactive: npm run setup:env -- --set KEY=value  (only non-secret settings; secrets go through the prompts)
+const SETTABLE = new Set(["GEMINI_MODEL", "APP_MODE", "PAPER_ENABLED", "PUBLIC_APP_URL", "MODEL_PRICE_CONFIG_PATH"]);
+if (process.argv[2] === "--set") {
+  const [k, ...rest] = String(process.argv[3] ?? "").split("="); const v = rest.join("=");
+  if (!SETTABLE.has(k) || !v) { console.error(`--set accepts KEY=value for: ${[...SETTABLE].join(", ")}`); process.exit(2); }
+  vals.set(k, v);
+  writeFileSync(ENV, renderEnv(readFileSync(TEMPLATE, "utf8"), vals), { mode: 0o600 }); chmodSync(ENV, 0o600);
+  console.log(`Set ${k}=${v}`); process.exit(0);
+}
+
 let muted = false;
 const out = new Writable({ write(c, _e, cb) { if (!muted) process.stdout.write(c); cb(); } });
 const rl = readline.createInterface({ input: process.stdin, output: out, terminal: true });

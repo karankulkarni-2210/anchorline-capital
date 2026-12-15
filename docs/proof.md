@@ -47,6 +47,22 @@ Brief items **not** adopted, with reasons:
 - **Login check (`npm run setup:db -- check`):** both roles logged in over the direct host `db.<ref>.supabase.co:5432`, which also confirms the verifiers are correct. Both us-east-1 pooler hosts answered "tenant/user not found" for custom roles, so the local worker uses the direct host. The pooler is needed only if a host without IPv6 must connect.
 - **Not yet done:** `.env` gets the connection strings via `npm run setup:db -- write` once the student's interactive key setup has saved.
 
+## Preflight baseline (15 Dec 2026, 07:09 ET, before the window opens): 16 PASS, 0 FAIL, 0 BLOCKED
+Redacted output: `artifacts/preflight-2026-12-15.txt`.
+- **Broker:** the paper account is ACTIVE, matches the expected PA… number and has `trading_blocked=false`. Equity and cash are both $100,000. 0 positions, orders and fills since 1 Dec, so there is no prior history to recover.
+- **Calendar:** the sessions are 16, 17 and 18 Dec, each 09:30–16:00 ET.
+- **Market data:** news, IEX quote and SIP daily bars all reachable. SEC Atom: two live 8-K titles returned.
+- **Database:** connected as `anchorline_worker` on the direct host; `schema_migrations` lists 4 migrations.
+- **Mail:** Gmail SMTP login on port 465 succeeded with no message sent. IMAP INBOX and the Sent folder are both readable.
+- **Model:** `GEMINI_MODEL=gemini-3.8-flash` is pinned. It is the newest of the stable Flash models listed for the key: 2.5, 3.5, 3.6, 3.7 and 3.8. 3.8 and 3.7 both passed the synthetic news and policy schema probes; 3.8 was chosen as the newest. The policy probe returned `maxWeightBps` as value 6 with unit percent, and the reducer converts that to 600 bps (reducer.ts:34).
+- **Fixes found by this run:**
+  - The SEC probe asked for `count=5`, which EDGAR rejects with HTTP 400 because only multiples of 10 are accepted. Changed to 10; the production feed already uses 40.
+  - The worker saw `migrations=0` because RLS hid `schema_migrations`. Migration 004 adds a read-only policy.
+- **Open items:**
+  - No verified price for gemini-3.8-flash yet, so model cost is recorded as `unknown`, never $0.
+  - The key appears to be on the free tier, whose terms allow Google to use prompts for product improvement. Inputs are public news excerpts plus redacted, signature-stripped policy text; the student must accept that or move to a paid tier.
+  - The news source in this sample is `fiscal.ai`. Unknown sources are upserted into `sources` at weight 1 (pipeline.ts:23).
+
 ## Known deviations
 - **Worker host:** a Supabase Edge Function driven by pg_cron, instead of an always-on Node worker. Reason: everything must be free-tier. The 150 s wall-time and 2 s CPU-per-request limits apply.
 - **Route loading skeleton removed:** with Next 15.5.29, a route `loading.tsx` blocked client-side navigation (header links and the drawer deep link never committed). Pages are server-rendered from a single read-only query set (~30 ms locally).

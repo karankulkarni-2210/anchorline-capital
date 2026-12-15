@@ -1,0 +1,119 @@
+{
+  "at": "2026-12-15T12:06:12.636Z",
+  "mode": "fixture",
+  "paperEnabled": false,
+  "missingForPaper": [
+    "GEMINI_MODEL"
+  ],
+  "config": {
+    "APP_MODE": "fixture",
+    "PAPER_ENABLED": "false",
+    "PILOT_START_ET": "2026-12-16",
+    "PILOT_END_ET": "2026-12-20",
+    "ALPACA_KEY_ID": "(set, redacted)",
+    "ALPACA_SECRET_KEY": "(set, redacted)",
+    "EXPECTED_PAPER_ACCOUNT_ID": "…PBOO",
+    "ALPACA_DATA_FEED": "iex",
+    "GEMINI_API_KEY": "(set, redacted)",
+    "GEMINI_MODEL": "(unset)",
+    "SEC_USER_AGENT": "Anchorline Capital paper pilot karankulkarni2210@gmail.com",
+    "MAIL_PROVIDER": "gmail",
+    "GMAIL_ADDRESS": "karankulkarni2210@gmail.com",
+    "GOOGLE_APP_PASSWORD": "(set, redacted)",
+    "SMTP_HOST": "smtp.gmail.com",
+    "SMTP_PORT": "465",
+    "IMAP_HOST": "imap.gmail.com",
+    "IMAP_PORT": "993",
+    "KARTHIK_EMAIL": "squad_1@pg27.mesaschool.co",
+    "DATABASE_URL": "(set, redacted)",
+    "READONLY_DATABASE_URL": "(set, redacted)",
+    "SESSION_SECRET": "(set, redacted)",
+    "PUBLIC_APP_URL": "http://127.0.0.1:3100/review",
+    "FAMILY_WEIGHT": "(unset)",
+    "MODEL_PRICE_CONFIG_PATH": "config/prices.json",
+    "DAILY_HOSTING_USD": "0",
+    "DAILY_DATABASE_USD": "0"
+  },
+  "results": [
+    {
+      "probe": "broker.account_id_matches_expected_paper",
+      "status": "PASS",
+      "detail": "status=ACTIVE equity=100000 cash=100000 trading_blocked=false account …PBOO"
+    },
+    {
+      "probe": "broker.clock",
+      "status": "PASS",
+      "detail": "{\"is_open\":false,\"next_close\":\"2026-12-15T16:00:00-05:00\",\"next_open\":\"2026-12-15T09:30:00-05:00\",\"timestamp\":\"2026-12-15T07:05:56.245736891-05:00\"}"
+    },
+    {
+      "probe": "broker.calendar",
+      "status": "PASS",
+      "detail": "2026-12-16 09:30-16:00, 2026-12-17 09:30-16:00, 2026-12-18 09:30-16:00"
+    },
+    {
+      "probe": "broker.positions",
+      "status": "PASS",
+      "detail": "0 positions"
+    },
+    {
+      "probe": "broker.orders",
+      "status": "PASS",
+      "detail": "0 orders since Dec 1"
+    },
+    {
+      "probe": "broker.fills",
+      "status": "PASS",
+      "detail": "0 fills since Dec 1"
+    },
+    {
+      "probe": "data.news",
+      "status": "PASS",
+      "detail": "fiscal.ai:UPM:UPM-Kymmene Announces Profitability Measures and F | fiscal.ai:UPM:SB1 Markets Adjusts UPM-Kymmene Price Target | fiscal.ai:KCR:Konecranes Board of Directors Establishes New Perf"
+    },
+    {
+      "probe": "data.quote_AAPL",
+      "status": "PASS",
+      "detail": "{\"ap\":0,\"as\":0,\"ax\":\" \",\"bp\":316.04,\"bs\":40,\"bx\":\"V\",\"c\":[\"R\"],\"t\":\"2026-12-14T21:00:01.444028438Z\",\"z\":\"C\"}"
+    },
+    {
+      "probe": "data.sip_daily_bars_AAPL",
+      "status": "PASS",
+      "detail": "29 bars"
+    },
+    {
+      "probe": "sec.sample_filing",
+      "status": "FAIL",
+      "detail": "HTTP 400"
+    },
+    {
+      "probe": "model.list_stable_flash",
+      "status": "PASS",
+      "detail": "gemini-2.5-flash, gemini-3.5-flash, gemini-3.6-flash, gemini-3.7-flash, gemini-3.8-flash"
+    },
+    {
+      "probe": "db.connect",
+      "status": "PASS",
+      "detail": "PostgreSQL 17.12 on aarch64-un migrations=0"
+    },
+    {
+      "probe": "model.news_schema_synthetic",
+      "status": "BLOCKED",
+      "detail": "missing GEMINI_MODEL"
+    },
+    {
+      "probe": "model.policy_schema_synthetic",
+      "status": "BLOCKED",
+      "detail": "missing GEMINI_MODEL"
+    },
+    {
+      "probe": "gmail.smtp_verify",
+      "status": "PASS",
+      "detail": "SMTP login ok on 465 (no message sent)"
+    },
+    {
+      "probe": "gmail.imap_read",
+      "status": "PASS",
+      "detail": "INBOX uidValidity=1 exists=15644; Sent folder readable"
+    }
+  ]
+}

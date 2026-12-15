@@ -1,0 +1,17 @@
+PASS    broker.account_id_matches_expected_paper: status=ACTIVE equity=100000 cash=100000 trading_blocked=false account …PBOO
+PASS    broker.clock: {"is_open":false,"next_close":"2026-12-15T16:00:00-05:00","next_open":"2026-12-15T09:30:00-05:00","timestamp":"2026-12-15T07:09:34.766474824-05:00"}
+PASS    broker.calendar: 2026-12-16 09:30-16:00, 2026-12-17 09:30-16:00, 2026-12-18 09:30-16:00
+PASS    broker.positions: 0 positions
+PASS    broker.orders: 0 orders since Dec 1
+PASS    broker.fills: 0 fills since Dec 1
+PASS    data.news: fiscal.ai:UPM:UPM-Kymmene Announces Profitability Measures and F | fiscal.ai:UPM:SB1 Markets Adjusts UPM-Kymmene Price Target | fiscal.ai:KCR:Konecranes Board of Directors Establishes New Perf
+PASS    data.quote_AAPL: {"ap":0,"as":0,"ax":" ","bp":316.04,"bs":40,"bx":"V","c":["R"],"t":"2026-12-14T21:00:01.444028438Z","z":"C"}
+PASS    data.sip_daily_bars_AAPL: 29 bars
+PASS    sec.sample_filing: <title>8-K - Ivanhoe Electric Inc. (0001879016) (Filer) | <title>8-K - PFIZER INC (0000078003) (Filer)
+PASS    model.list_stable_flash: gemini-2.5-flash, gemini-3.5-flash, gemini-3.6-flash, gemini-3.7-flash, gemini-3.8-flash
+PASS    db.connect: PostgreSQL 17.12 on aarch64-un migrations=4
+PASS    model.news_schema_synthetic: {"eventId":"syn-1","verdict":"candidate","issuerId":"ACME","category":"guidance","direction":"positive","materialEvent":true,"quote":"Acme Corp raises FY revenue guidance from $90m to $100m, citing st usage="{\"promptTokenCount\":257,\"candidatesTokenCount\":121,\"totalTokenCount\":722,\"promptToken
+PASS    model.policy_schema_synthetic: {"messageId":"syn-2","intent":"change","operations":[{"field":"maxWeightBps","operator":"set","value":6,"unit":"percent","quote":"cap each name at 6%"}],"effectiveText":"From now on","expiryText":null
+PASS    gmail.smtp_verify: SMTP login ok on 465 (no message sent)
+PASS    gmail.imap_read: INBOX uidValidity=1 exists=15644; Sent folder readable
+missing for paper mode: none
