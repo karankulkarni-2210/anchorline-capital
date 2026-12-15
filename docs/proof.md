@@ -78,6 +78,11 @@ Redacted output: `artifacts/preflight-2026-12-15.txt`.
   - Trading is unaffected, because `loadPolicy` rebuilds parameters from DEFAULT_POLICY plus each version's `diff`, and v1's diff is the literal `'[]'`. `policyChanges` decodes the parent's params on read.
 - `.env`: APP_MODE=paper, PAPER_ENABLED=false. New entries stay off until the student opts in.
 
+## Deployment opt-in (15 Dec 2026, 07:26 ET)
+- The student replied "Yes, enable entries", so `.env` now has PAPER_ENABLED=true. The worker restarted and logs "new entries ENABLED".
+- Before the window, entries stay blocked by `entryGate` (`outside_pilot_session`). The first eligible pass is the 16 Dec news window, which opens 90 min before the open.
+- The launch command changed to `node --import tsx` because the `tsx` wrapper exited on Ctrl-C before the graceful stop finished. A SIGINT test now prints "stopped", exits 0 and leaves no process behind.
+
 ## Known deviations
 - **Worker host:** a Supabase Edge Function driven by pg_cron, instead of an always-on Node worker. Reason: everything must be free-tier. The 150 s wall-time and 2 s CPU-per-request limits apply.
 - **Route loading skeleton removed:** with Next 15.5.29, a route `loading.tsx` blocked client-side navigation (header links and the drawer deep link never committed). Pages are server-rendered from a single read-only query set (~30 ms locally).
