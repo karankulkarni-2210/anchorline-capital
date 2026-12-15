@@ -13,6 +13,7 @@
     "migrate": "tsx scripts/migrate.ts",
     "replay": "tsx scripts/replay.ts",
     "setup:env": "tsx scripts/setup-env.ts",
+    "setup:db": "tsx scripts/setup-db.ts",
     "local:replay": "next build && tsx scripts/replay.ts --serve --web",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
