@@ -4,7 +4,7 @@ import * as P from "../accounting/portfolio.ts";
 
 // Replay data lives in its own database and its own env tag; it is labelled on every page.
 export const ENV = process.env.DATA_ENV === "replay" ? "replay" : "pilot";
-const PILOT_START = process.env.PILOT_START_ET ?? "2026-12-14", PILOT_END = process.env.PILOT_END_ET ?? "2026-12-18";
+const PILOT_START = process.env.PILOT_START_ET ?? "2026-12-16", PILOT_END = process.env.PILOT_END_ET ?? "2026-12-20";
 
 export async function deskView(db: Db) {
   const c = await P.core(db, ENV);

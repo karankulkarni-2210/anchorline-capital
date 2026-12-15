@@ -101,7 +101,7 @@ export function fakeModel(rules: { match: RegExp; out: (input: any) => any }[], 
 }
 
 export function fixtureDeps(db: Db, broker: FakeBroker, mail: FakeMail, smtp: FakeSmtp, gen: Generate, now: () => Date, owner = "w1", over: Record<string, string> = {}): Deps {
-  const cfg = { ...loadConfig({ APP_MODE: "fixture" }), APP_MODE: "paper" as const, PAPER_ENABLED: true, EXPECTED_PAPER_ACCOUNT_ID: "acct-fixture", GMAIL_ADDRESS: "student@gmail.com", SEC_USER_AGENT: "test", GEMINI_MODEL: "fake", PUBLIC_APP_URL: "https://example.test", DAILY_HOSTING_USD: "0", DAILY_DATABASE_USD: "0", ...over } as any;
+  const cfg = { ...loadConfig({ APP_MODE: "fixture" }), PILOT_START_ET: "2026-12-14", PILOT_END_ET: "2026-12-18", APP_MODE: "paper" as const, PAPER_ENABLED: true, EXPECTED_PAPER_ACCOUNT_ID: "acct-fixture", GMAIL_ADDRESS: "student@gmail.com", SEC_USER_AGENT: "test", GEMINI_MODEL: "fake", PUBLIC_APP_URL: "https://example.test", DAILY_HOSTING_USD: "0", DAILY_DATABASE_USD: "0", ...over } as any;
   return { db, env: "fixture", cfg, broker, mail, send: smtp.send, checkSent: smtp.checkSent, now, owner,
     model: { db, env: "fixture", model: "fake", generate: gen, price: { inputPerM: "2", outputPerM: "8", source: "synthetic", effectiveDate: "2026-12-15", version: "synthetic" } } };
 }

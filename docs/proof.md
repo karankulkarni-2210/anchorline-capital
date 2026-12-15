@@ -1,0 +1,26 @@
+# Anchorline Capital · proof log
+
+Append-only record of decisions, changes and evidence. Newest entries at the bottom of each section.
+
+## Condition changes
+
+### 2026-12-15 · Pilot window revised to 16–20 Dec 2026
+- **Source:** the student, in the build chat, 15 Dec 2026 (~16:30 IST). Supersedes CLAUDE.md "Trading remains 14–18 December 2026". CLAUDE.md is left unedited as the original mandate.
+- **New window:** `PILOT_START_ET=2026-12-16`, `PILOT_END_ET=2026-12-20`.
+- **Tradable sessions:** Wed 16, Thu 17, Fri 18 Dec. Sat 19 and Sun 20 have no US session. Sessions come only from the Alpaca calendar, never extrapolated.
+- **Effects:**
+  - The first pre-open report is due Wed 16 Dec at 08:45 ET (19:15 IST).
+  - Entries start no earlier than the 16 Dec session.
+  - Every position must be flat by the end of Fri 18 Dec, with liquidation starting at 15:00 ET. Anything still open on Mon 21 is post-window remediation only, with no new entries.
+  - 14 and 15 Dec are outside the window. They are not counted as missed sessions and no reports are owed for them.
+- **Unchanged:** at least 20 qualifying cycles, the 10% cap, the three-session hold, the cash floor and the news-evidence rules. Twenty cycles in three sessions may not be reachable at the existing filters. Filters are not loosened to reach 20.
+- **Changed in code:** the defaults in `src/config.ts`, `src/web/views.ts` and `.env.example`. Test fixtures pin their own 14–18 calendar in `tests/fakes.ts`, because they test mechanics, not the live window. `tests/unit/window.test.ts` proves the new window: sessions 16/17/18, Friday deadline, report at 13:45Z.
+- **Open:** the submission date was confirmed as 16 Dec, which now falls on the first trading day. It is unconfirmed whether the submission date moved too.
+
+## Known deviations
+- **Worker host:** a Supabase Edge Function driven by pg_cron, instead of an always-on Node worker. Reason: everything must be free-tier. The 150 s wall-time and 2 s CPU-per-request limits apply.
+- **Route loading skeleton removed:** with Next 15.5.29, a route `loading.tsx` blocked client-side navigation (header links and the drawer deep link never committed). Pages are server-rendered from a single read-only query set (~30 ms locally).
+- **Design kit vs spec:** design-frontend-pro targets marketing sites (heroes, photographs). `spec/design.md` governs this dashboard. From the kit we use only the tokens, equal edges, interaction states, reduced motion and multi-width inspection.
+
+## Test-expectation corrections (code was not changed to force a pass)
+- **Integration "late report" case:** the test originally expected a backfilled report for an already-closed session. The spec forbids backfill. The code records `report_missed:<date>` instead, and the expectation was corrected.

@@ -10,8 +10,8 @@ const blank = z.string().optional().transform((v) => (v && v.trim() !== "" ? v.t
 const schema = z.object({
   APP_MODE: z.enum(["fixture", "paper"]).default("fixture"),
   PAPER_ENABLED: z.enum(["true", "false"]).default("false").transform((v) => v === "true"),
-  PILOT_START_ET: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).default("2026-12-14"),
-  PILOT_END_ET: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).default("2026-12-18"),
+  PILOT_START_ET: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).default("2026-12-16"),
+  PILOT_END_ET: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).default("2026-12-20"),
   ALPACA_KEY_ID: blank,
   ALPACA_SECRET_KEY: blank,
   EXPECTED_PAPER_ACCOUNT_ID: blank,
