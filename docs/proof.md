@@ -63,6 +63,21 @@ Redacted output: `artifacts/preflight-2026-12-15.txt`.
   - The key appears to be on the free tier, whose terms allow Google to use prompts for product improvement. Inputs are public news excerpts plus redacted, signature-stripped policy text; the student must accept that or move to a paid tier.
   - The news source in this sample is `fiscal.ai`. Unknown sources are upserted into `sources` at weight 1 (pipeline.ts:23).
 
+## Local worker (15 Dec 2026)
+- `scripts/worker.ts` runs the same `tickFast` and `tickNews` the Edge Function ran, every 60 s each. `src/loop.ts` keeps a tick from ever overlapping itself and keeps the loop going after errors; this is tested in tests/unit/loop.test.ts.
+- The worker runs `caffeinate -is` for its lifetime. Its log lines are scrubbed and also written to `logs/`. Operating steps are in docs/runbook.md.
+- **Dry passes against Supabase, `--once`, APP_MODE=paper, PAPER_ENABLED=false:**
+  - 07:15 ET: 15 calendar sessions synced (9–30 Dec). 15 inbox messages since 14 Dec were stored as `unrelated` with headers only: 0 bodies kept, none from the squad address. 0 orders, 0 reports, 0 outbox rows, 0 open incidents. The news tick was idle (outside the source window).
+  - 07:19 ET: clean.
+- **Defect found by the first pass:** postgres.js JSON-encodes jsonb parameters that callers had already `JSON.stringify`'d, so the jsonb stored strings instead of objects.
+  - Not caught earlier because the tests run on PGlite, which takes text.
+  - Fixed in `src/db/postgres.ts` (`pgTypes.json` passes strings through); tests/unit/pg-types.test.ts added.
+  - The second pass stored `positions` as an array.
+  - Mutable rows from the first pass (heartbeats 3, sessions 15, one snapshot) were re-encoded in place with the content unchanged.
+  - The write-once rows were left as written: 15 `audit.data` rows and pilot policy v1 `params` stay as jsonb strings, readable via `#>> '{}'`.
+  - Trading is unaffected, because `loadPolicy` rebuilds parameters from DEFAULT_POLICY plus each version's `diff`, and v1's diff is the literal `'[]'`. `policyChanges` decodes the parent's params on read.
+- `.env`: APP_MODE=paper, PAPER_ENABLED=false. New entries stay off until the student opts in.
+
 ## Known deviations
 - **Worker host:** a Supabase Edge Function driven by pg_cron, instead of an always-on Node worker. Reason: everything must be free-tier. The 150 s wall-time and 2 s CPU-per-request limits apply.
 - **Route loading skeleton removed:** with Next 15.5.29, a route `loading.tsx` blocked client-side navigation (header links and the drawer deep link never committed). Pages are server-rendered from a single read-only query set (~30 ms locally).

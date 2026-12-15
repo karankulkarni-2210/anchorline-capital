@@ -110,7 +110,8 @@ export async function policyChanges(db: Db, env = "pilot") {
     const first = p.version > 1 ? await one<any>(db, "select id, symbol, verdict, reason_code, operands, decided_at from decisions where env=$1 and policy_id=$2 and operands ? 'E' order by decided_at limit 1", [env, p.id]) : null;
     let comparison = null;
     if (first && p.parent_id) {
-      const parent = await one<any>(db, "select params from policies where id=$1", [p.parent_id]);
+      // Pilot policy v1 was stored double-encoded on 15 Dec (pre-window dry pass); policies are immutable, so decode on read.
+      const parent = await one<any>(db, "select case when jsonb_typeof(params)='string' then (params #>> '{}')::jsonb else params end params from policies where id=$1", [p.parent_id]);
       const o = first.operands, args = { equity: o.E, cash: o.C, reservations: o.R, feeCushion: o.F, policyMinCash: 0, heldQty: 0, conservativeMark: 0, outstandingBuyValue: o.V ?? 0, buyLimit: o.buyLimit };
       comparison = { decisionId: Number(first.id), symbol: first.symbol, oldQty: sizeBuy({ ...args, policyMinCash: parent.params.minCashUsd, activeCapBps: parent.params.maxWeightBps }).qty, newQty: sizeBuy({ ...args, policyMinCash: (await one<any>(db, "select params from policies where id=$1", [p.id])).params.minCashUsd, activeCapBps: (await one<any>(db, "select params from policies where id=$1", [p.id])).params.maxWeightBps }).qty };
     }

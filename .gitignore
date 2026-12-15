@@ -15,3 +15,4 @@ supabase/.temp
 *.tmp.*
 artifacts/replay-db.tar.gz
 .db-pending.json
+logs/
