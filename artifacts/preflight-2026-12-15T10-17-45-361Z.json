@@ -1,0 +1,126 @@
+{
+  "at": "2026-12-15T10:17:45.361Z",
+  "mode": "fixture",
+  "paperEnabled": false,
+  "missingForPaper": [
+    "ALPACA_KEY_ID",
+    "ALPACA_SECRET_KEY",
+    "EXPECTED_PAPER_ACCOUNT_ID",
+    "GEMINI_API_KEY",
+    "GEMINI_MODEL",
+    "SEC_USER_AGENT",
+    "GMAIL_ADDRESS",
+    "GOOGLE_APP_PASSWORD"
+  ],
+  "config": {
+    "APP_MODE": "fixture",
+    "PAPER_ENABLED": "false",
+    "PILOT_START_ET": "2026-12-14",
+    "PILOT_END_ET": "2026-12-18",
+    "ALPACA_KEY_ID": "(unset)",
+    "ALPACA_SECRET_KEY": "(unset)",
+    "EXPECTED_PAPER_ACCOUNT_ID": "(unset)",
+    "ALPACA_DATA_FEED": "iex",
+    "GEMINI_API_KEY": "(unset)",
+    "GEMINI_MODEL": "(unset)",
+    "SEC_USER_AGENT": "(unset)",
+    "MAIL_PROVIDER": "gmail",
+    "GMAIL_ADDRESS": "(unset)",
+    "GOOGLE_APP_PASSWORD": "(unset)",
+    "SMTP_HOST": "smtp.gmail.com",
+    "SMTP_PORT": "465",
+    "IMAP_HOST": "imap.gmail.com",
+    "IMAP_PORT": "993",
+    "KARTHIK_EMAIL": "squad_1@pg27.mesaschool.co",
+    "DATABASE_URL": "(unset)",
+    "READONLY_DATABASE_URL": "(unset)",
+    "SESSION_SECRET": "(unset)",
+    "PUBLIC_APP_URL": "(unset)",
+    "FAMILY_WEIGHT": "(unset)",
+    "MODEL_PRICE_CONFIG_PATH": "config/prices.json",
+    "DAILY_HOSTING_USD": "0",
+    "DAILY_DATABASE_USD": "0"
+  },
+  "results": [
+    {
+      "probe": "broker.account_id_matches_expected_paper",
+      "status": "BLOCKED",
+      "detail": "missing ALPACA_KEY_ID, ALPACA_SECRET_KEY, EXPECTED_PAPER_ACCOUNT_ID"
+    },
+    {
+      "probe": "broker.clock",
+      "status": "BLOCKED",
+      "detail": "missing ALPACA_KEY_ID, ALPACA_SECRET_KEY"
+    },
+    {
+      "probe": "broker.calendar",
+      "status": "BLOCKED",
+      "detail": "missing ALPACA_KEY_ID, ALPACA_SECRET_KEY"
+    },
+    {
+      "probe": "broker.positions",
+      "status": "BLOCKED",
+      "detail": "missing ALPACA_KEY_ID, ALPACA_SECRET_KEY"
+    },
+    {
+      "probe": "broker.orders",
+      "status": "BLOCKED",
+      "detail": "missing ALPACA_KEY_ID, ALPACA_SECRET_KEY"
+    },
+    {
+      "probe": "broker.fills",
+      "status": "BLOCKED",
+      "detail": "missing ALPACA_KEY_ID, ALPACA_SECRET_KEY"
+    },
+    {
+      "probe": "data.news",
+      "status": "BLOCKED",
+      "detail": "missing ALPACA_KEY_ID, ALPACA_SECRET_KEY"
+    },
+    {
+      "probe": "data.quote_AAPL",
+      "status": "BLOCKED",
+      "detail": "missing ALPACA_KEY_ID, ALPACA_SECRET_KEY"
+    },
+    {
+      "probe": "data.sip_daily_bars_AAPL",
+      "status": "BLOCKED",
+      "detail": "missing ALPACA_KEY_ID, ALPACA_SECRET_KEY"
+    },
+    {
+      "probe": "sec.sample_filing",
+      "status": "BLOCKED",
+      "detail": "missing SEC_USER_AGENT"
+    },
+    {
+      "probe": "model.list_stable_flash",
+      "status": "BLOCKED",
+      "detail": "missing GEMINI_API_KEY"
+    },
+    {
+      "probe": "db.connect",
+      "status": "BLOCKED",
+      "detail": "missing DATABASE_URL"
+    },
+    {
+      "probe": "model.news_schema_synthetic",
+      "status": "BLOCKED",
+      "detail": "missing GEMINI_API_KEY, GEMINI_MODEL"
+    },
+    {
+      "probe": "model.policy_schema_synthetic",
+      "status": "BLOCKED",
+      "detail": "missing GEMINI_API_KEY, GEMINI_MODEL"
+    },
+    {
+      "probe": "gmail.smtp_verify",
+      "status": "BLOCKED",
+      "detail": "missing GMAIL_ADDRESS, GOOGLE_APP_PASSWORD"
+    },
+    {
+      "probe": "gmail.imap_read",
+      "status": "BLOCKED",
+      "detail": "missing GMAIL_ADDRESS, GOOGLE_APP_PASSWORD"
+    }
+  ]
+}

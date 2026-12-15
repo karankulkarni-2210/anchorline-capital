@@ -1,0 +1,52 @@
+{
+  "name": "anchorline-capital",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "preflight": "tsx scripts/preflight.ts",
+    "migrate": "tsx scripts/migrate.ts",
+    "replay": "tsx scripts/replay.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run tests/unit",
+    "test:integration": "vitest run tests/integration",
+    "test:eval": "tsx scripts/eval.ts",
+    "test:ui": "playwright test",
+    "check:ledger": "tsx scripts/check-ledger.ts",
+    "smoke": "tsx scripts/smoke.ts"
+  },
+  "dependencies": {
+    "@google/genai": "3.9.0",
+    "decimal.js": "10.6.0",
+    "imapflow": "2.15.0",
+    "next": "15.5.29",
+    "nodemailer": "10.6.7",
+    "postal-mime": "4.2.1",
+    "postgres": "4.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "server-only": "0.0.1",
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@electric-sql/pglite": "0.6.3",
+    "@electric-sql/pglite-socket": "0.3.4",
+    "@playwright/test": "1.66.0",
+    "@types/node": "26.6.12",
+    "@types/nodemailer": "8.0.2",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "eslint": "10.17.0",
+    "tsx": "4.23.16",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.76.0",
+    "vitest": "5.1.2"
+  }
+}

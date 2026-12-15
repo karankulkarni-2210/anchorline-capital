@@ -1,0 +1,205 @@
+{
+  "note": "FIXTURE REPLAY — simulated, isolated database, env=replay. Not pilot evidence.",
+  "reports": [
+    {
+      "session_date": "2026-12-14",
+      "status_label": "No news",
+      "subject": "Anchorline | 2026-12-14 | No news | Paper"
+    },
+    {
+      "session_date": "2026-12-15",
+      "status_label": "Quiet",
+      "subject": "Anchorline | 2026-12-15 | Quiet | Paper"
+    },
+    {
+      "session_date": "2026-12-16",
+      "status_label": "Activity",
+      "subject": "Anchorline | 2026-12-16 | Activity | Paper"
+    },
+    {
+      "session_date": "2026-12-17",
+      "status_label": "Activity",
+      "subject": "Anchorline | 2026-12-17 | Activity | Paper"
+    },
+    {
+      "session_date": "2026-12-18",
+      "status_label": "Quiet",
+      "subject": "Anchorline | 2026-12-18 | Quiet | Paper"
+    }
+  ],
+  "emailsSent": [
+    "Anchorline | 2026-12-14 | No news | Paper",
+    "Anchorline | 2026-12-15 | Quiet | Paper",
+    "Anchorline | 2026-12-16 | Activity | Paper",
+    "Anchorline | 2026-12-17 | Activity | Paper",
+    "Anchorline | 2026-12-18 | Quiet | Paper"
+  ],
+  "cycles": [
+    {
+      "symbol": "ACME",
+      "status": "closed",
+      "entry_qty": "79.000000",
+      "exit_qty": "79.000000",
+      "realized_pnl": "-169.850000",
+      "exit_reason": "over_cap",
+      "forced_exit": false
+    },
+    {
+      "symbol": "BBB",
+      "status": "closed",
+      "entry_qty": "30.000000",
+      "exit_qty": "30.000000",
+      "realized_pnl": "31.800000",
+      "exit_reason": "deadline",
+      "forced_exit": true
+    }
+  ],
+  "policies": [
+    {
+      "id": 1,
+      "version": 1,
+      "parent_id": null,
+      "diff": []
+    },
+    {
+      "id": 7,
+      "version": 2,
+      "parent_id": 1,
+      "diff": [
+        {
+          "unit": "percent",
+          "field": "maxWeightBps",
+          "quote": "cap each name at 6%",
+          "value": 6,
+          "operator": "set"
+        }
+      ]
+    }
+  ],
+  "inbox": [
+    {
+      "status": "unrelated",
+      "reason": "sender_not_trusted"
+    },
+    {
+      "status": "applied",
+      "reason": "cap_change"
+    }
+  ],
+  "orders": [
+    {
+      "symbol": "ACME",
+      "side": "buy",
+      "type": "limit",
+      "qty": "79.000000",
+      "status": "filled",
+      "filled_qty": "79.000000",
+      "reason": "entry",
+      "client_order_id": "al-b-r3"
+    },
+    {
+      "symbol": "ACME",
+      "side": "sell",
+      "type": "market",
+      "qty": "26.000000",
+      "status": "filled",
+      "filled_qty": "26.000000",
+      "reason": "over_cap",
+      "client_order_id": "al-s-r1-1"
+    },
+    {
+      "symbol": "BBB",
+      "side": "buy",
+      "type": "limit",
+      "qty": "53.000000",
+      "status": "canceled",
+      "filled_qty": "30.000000",
+      "reason": "entry",
+      "client_order_id": "al-b-r4"
+    },
+    {
+      "symbol": "ACME",
+      "side": "sell",
+      "type": "market",
+      "qty": "53.000000",
+      "status": "filled",
+      "filled_qty": "53.000000",
+      "reason": "stop",
+      "client_order_id": "al-s-r1-2"
+    },
+    {
+      "symbol": "BBB",
+      "side": "sell",
+      "type": "market",
+      "qty": "30.000000",
+      "status": "filled",
+      "filled_qty": "30.000000",
+      "reason": "deadline",
+      "client_order_id": "al-s-r2-1"
+    }
+  ],
+  "sourceUpdates": [
+    {
+      "source_id": "alpaca:benzinga",
+      "outcome": "loss",
+      "prior_weight": "1.000000",
+      "new_weight": "0.857143"
+    },
+    {
+      "source_id": "alpaca:benzinga",
+      "outcome": "win",
+      "prior_weight": "0.857143",
+      "new_weight": "1.000000"
+    }
+  ],
+  "incidents": [
+    {
+      "key": "sec_unavailable",
+      "severity": "warn",
+      "freezes_entries": false,
+      "resolved": false
+    },
+    {
+      "key": "news_unavailable",
+      "severity": "warn",
+      "freezes_entries": false,
+      "resolved": false
+    }
+  ],
+  "decisions": [
+    {
+      "reason_code": "entered",
+      "n": 2
+    },
+    {
+      "reason_code": "multiple_issuers",
+      "n": 1
+    },
+    {
+      "reason_code": "score_below_75",
+      "n": 1
+    },
+    {
+      "reason_code": "model:rumor",
+      "n": 1
+    }
+  ],
+  "log": [
+    "2026-12-14T13:46:00Z Mon pre-open report: {\"report\":\"2026-12-14\"}",
+    "2026-12-14T15:00:00Z Mon session: {\"exits\":{\"submitted\":0},\"funnel\":{\"model_skip\":1,\"ambiguous_issuer\":1},\"gate\":[]}",
+    "2026-12-15T13:46:00Z Tue pre-open report: {\"report\":\"2026-12-15\"}",
+    "2026-12-15T15:00:00Z Tue session: {\"exits\":{\"submitted\":0},\"funnel\":{\"ordered\":1},\"gate\":[]}",
+    "2026-12-15T15:05:00Z Tue fill: {\"exits\":{\"submitted\":0}}",
+    "2026-12-16T13:46:00Z Wed pre-open report + rule change: {\"report\":\"2026-12-16\"}",
+    "2026-12-16T15:00:00Z Wed session: {\"exits\":{\"submitted\":1},\"funnel\":{\"ordered\":1},\"gate\":[]}",
+    "2026-12-16T15:30:00Z Wed stop trigger: {\"exits\":{\"submitted\":1}}",
+    "2026-12-16T15:32:00Z Wed stop fill: {\"exits\":{\"submitted\":0}}",
+    "2026-12-17T13:46:00Z Thu pre-open report: {\"report\":\"2026-12-17\"}",
+    "2026-12-17T15:00:00Z Thu session: {\"exits\":{\"submitted\":0},\"funnel\":{\"score_below_75\":1},\"gate\":[]}",
+    "2026-12-18T13:46:00Z Fri pre-open report: {\"report\":\"2026-12-18\"}",
+    "2026-12-18T15:00:00Z Fri session (news down): {\"exits\":{\"submitted\":0},\"funnel\":{},\"gate\":[]}",
+    "2026-12-18T20:00:00Z Fri liquidation: {\"exits\":{\"submitted\":1}}",
+    "2026-12-18T20:02:00Z Fri close: {\"exits\":{\"submitted\":0}}",
+    "2026-12-18T21:10:00Z after close reconcile: {}"
+  ]
+}

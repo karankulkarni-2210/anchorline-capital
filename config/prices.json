@@ -1,0 +1,4 @@
+{
+  "note": "List prices per 1M tokens. Unknown model => cost recorded as unknown (never $0). Verify at https://ai.google.dev/gemini-api/docs/pricing before activation.",
+  "models": {}
+}
