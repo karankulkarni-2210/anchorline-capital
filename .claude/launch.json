@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "anchorline-local-replay", "runtimeExecutable": "npm", "runtimeArgs": ["run", "local:replay"], "port": 3100 }
+  ]
+}

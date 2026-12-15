@@ -98,4 +98,12 @@ if (process.argv.includes("--serve")) {
   const server = new PGLiteSocketServer({ db: pg, port: 5433, host: "127.0.0.1" });
   await server.start();
   console.log("replay DB listening on 127.0.0.1:5433 (Ctrl-C to stop)");
+  if (process.argv.includes("--web")) {
+    // Local-only dashboard on the replay DB. Binds to 127.0.0.1, so nothing is reachable from other machines.
+    const { spawn } = await import("node:child_process");
+    const web = spawn("npx", ["next", "start", "-p", "3100", "-H", "127.0.0.1"], { stdio: "inherit", env: { ...process.env, READONLY_DATABASE_URL: "postgres://postgres@127.0.0.1:5433/postgres?sslmode=disable", DATA_ENV: "replay", SESSION_SECRET: "fixture-only-session-secret-0123456789" } });
+    const stop = () => { web.kill(); process.exit(0); };
+    process.on("SIGINT", stop); process.on("SIGTERM", stop);
+    console.log("dashboard: http://127.0.0.1:3100/review");
+  }
 }
