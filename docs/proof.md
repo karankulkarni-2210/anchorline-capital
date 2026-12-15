@@ -15,7 +15,27 @@ Append-only record of decisions, changes and evidence. Newest entries at the bot
   - 14 and 15 Dec are outside the window. They are not counted as missed sessions and no reports are owed for them.
 - **Unchanged:** at least 20 qualifying cycles, the 10% cap, the three-session hold, the cash floor and the news-evidence rules. Twenty cycles in three sessions may not be reachable at the existing filters. Filters are not loosened to reach 20.
 - **Changed in code:** the defaults in `src/config.ts`, `src/web/views.ts` and `.env.example`. Test fixtures pin their own 14–18 calendar in `tests/fakes.ts`, because they test mechanics, not the live window. `tests/unit/window.test.ts` proves the new window: sessions 16/17/18, Friday deadline, report at 13:45Z.
-- **Open:** the submission date was confirmed as 16 Dec, which now falls on the first trading day. It is unconfirmed whether the submission date moved too.
+- **Submission date:** confirmed by the student on 15 Dec 2026 as still **16 Dec 2026**, which is the first trading day. The exact cutoff time is unknown. Consequences:
+  - The hosted dashboard URL and the GitHub URL must be live before the 16 Dec session, so the safe target is 15 Dec.
+  - At submission time the dashboard may show a first-run state or the first session in progress. It must render honestly, with no trades shown as "none yet" and never as $0 or as history.
+  - The grading records keep growing through Fri 18 Dec. The URLs must stay stable and keep updating after submission. Never backdate activity or extend trading.
+
+## Engineering personas (maker / checker)
+Added 15 Dec 2026 from the student's persona brief. They live as Claude Code subagents in `.claude/agents/`.
+
+| Persona | Role | Write access | Owns |
+|---|---|---|---|
+| `system-design-engineer` | maker | yes | worker spine, schema, accounting, the three views and UI states |
+| `integrations-telemetry-engineer` | maker | yes | Alpaca, SEC and news, Gemini, Gmail IMAP and SMTP, heartbeats, incidents, cost ledger, preflight |
+| `risk-compliance-checker` | checker | read-only | paper-only, news evidence, 3-day exit, 10% cap, cash floor, all-in refusal, source learning, authenticated rule changes |
+| `qa-adversarial-tester` | checker | read-only | quiet days, exits, caps, cash, weights, email flows, outages, races, UI states, privacy, injection |
+
+Checkers report PASS/FAIL/BLOCKED with evidence and the failing test to add. Makers fix, add the test and rerun. Whether an independent review actually ran is recorded separately here. As of this entry, no checker pass has run yet.
+
+Brief items **not** adopted, with reasons:
+- **Outbound email via Resend:** conflicts with the confirmed setup ("Regular Gmail only… No Resend key or domain needed") and with the free-only constraint. Resend's free tier only delivers to arbitrary recipients from a verified domain. Outbound stays on Gmail SMTP 465 with the same App Password. Reversible if the student decides otherwise.
+- **The brief's "submission listed as 13 Dec":** superseded. The student confirmed 16 Dec (see above).
+- **Builder profile:** left as [UNSPECIFIED IN BRIEF]. No seniority or firm framing invented.
 
 ## Known deviations
 - **Worker host:** a Supabase Edge Function driven by pg_cron, instead of an always-on Node worker. Reason: everything must be free-tier. The 150 s wall-time and 2 s CPU-per-request limits apply.
