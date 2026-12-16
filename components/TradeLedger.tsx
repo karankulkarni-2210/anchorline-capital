@@ -7,10 +7,35 @@ export interface LedgerRow { id: number; date: string; symbol: string; status: s
 
 const CHIP: Record<string, string> = { open: "accent", reducing: "warn", pending: "info", closed: "ok", abandoned: "bad" };
 
-export function TradeLedger({ rows, initialQuery, selected }: { rows: LedgerRow[]; initialQuery: string; selected: number | null }) {
+export type Pipeline = { seen: number; entered: number; fills: number; verified: number; closed: number };
+type Filter = "all" | "open" | "closed";
+const isOpen = (r: LedgerRow) => !r.status.startsWith("closed");
+
+// Client-side export of the rows already on screen: no endpoint, nothing written.
+function toCsv(rows: LedgerRow[]) {
+  const cells = [["US date", "Symbol", "Status", "Filled qty", "Entry", "Exit", "P&L", "Source", "Exit due", "Headline"], ...rows.map((r) => [r.date, r.symbol, r.status, r.filled, r.entry, r.exit, r.pnl, r.source, r.due, r.title ?? ""])];
+  return cells.map((row) => row.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\r\n");
+}
+
+export function TradeLedger({ rows, initialQuery, selected, pipeline }: { rows: LedgerRow[]; initialQuery: string; selected: number | null; pipeline: Pipeline }) {
   const [q, setQ] = useState(initialQuery);
+  const [filter, setFilter] = useState<Filter>("all");
   const router = useRouter(), path = usePathname();
-  const shown = useMemo(() => { const n = q.trim().toLowerCase(); return n ? rows.filter((r) => [r.symbol, r.status, r.source, r.title ?? "", r.date].join(" ").toLowerCase().includes(n)) : rows; }, [q, rows]);
+  const shown = useMemo(() => {
+    const n = q.trim().toLowerCase();
+    return rows.filter((r) => (filter === "all" || (filter === "open") === isOpen(r)) && (!n || [r.symbol, r.status, r.source, r.title ?? "", r.date].join(" ").toLowerCase().includes(n)));
+  }, [q, rows, filter]);
+  const download = () => {
+    const url = URL.createObjectURL(new Blob([toCsv(shown)], { type: "text/csv;charset=utf-8" }));
+    const a = Object.assign(document.createElement("a"), { href: url, download: "anchorline-trade-ledger.csv" });
+    a.click(); URL.revokeObjectURL(url);
+  };
+  const steps: [string, number, string][] = [
+    ["Stories seen", pipeline.seen, "Public news and SEC filings checked"],
+    ["Passed every check", pipeline.entered, "Verified, specific, sized inside the cap"],
+    ["Paper fills", pipeline.fills, "Executions reported by the broker"],
+    ["Verified closes", pipeline.verified, `Flat again, both sides filled · ${pipeline.closed} closed in all`],
+  ];
   const href = (id: number) => `${path}?trade=${id}${q ? `&q=${encodeURIComponent(q)}` : ""}`;
   return (
     <section className="panel" aria-labelledby="ledger-h">
@@ -23,7 +48,16 @@ export function TradeLedger({ rows, initialQuery, selected }: { rows: LedgerRow[
           <input className="input" type="search" value={q} onChange={(e) => { setQ(e.target.value); router.replace(`${path}${e.target.value ? `?q=${encodeURIComponent(e.target.value)}` : ""}`, { scroll: false }); }} />
         </label>
       </div>
-      <p className={rows.length === 0 ? "empty" : "label"} aria-live="polite">{shown.length} of {rows.length} positions{rows.length === 0 ? ". No trades yet: every opening needs verified, specific news, so quiet sessions are expected." : ""}</p>
+      <ol className="funnel" aria-label="From news to a closed trade">
+        {steps.map(([label, n, hint], i) => <li key={label} className={n > 0 ? "on" : ""}><div className="step">Step {i + 1}</div><div className="n">{n.toLocaleString("en-US")}</div><div className="t" style={{ fontWeight: 600, fontSize: 14 }}>{label}</div><div className="label">{hint}</div></li>)}
+      </ol>
+      <div className="toolbar" style={{ justifyContent: "space-between", marginBottom: 12 }}>
+        <div className="seg" role="group" aria-label="Show positions">
+          {(["all", "open", "closed"] as Filter[]).map((f) => <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)}>{f === "all" ? `All (${rows.length})` : f === "open" ? `Open (${rows.filter(isOpen).length})` : `Closed (${rows.filter((r) => !isOpen(r)).length})`}</button>)}
+        </div>
+        <button type="button" className="btn" onClick={download} disabled={!shown.length}>Download CSV</button>
+      </div>
+      <p className={rows.length === 0 ? "empty" : "label"} aria-live="polite">{shown.length} of {rows.length} positions{rows.length === 0 ? ". No trades yet in the pilot. A row appears here within a minute of the first paper fill, with its news link, its fills and its sell-by session. Every opening needs verified, specific news, so a quiet session is a valid outcome." : ""}</p>
       {shown.length > 0 && (
         <div className="scroll-x"><table className="tbl rows">
           <thead><tr><th scope="col">US date</th><th scope="col">Symbol</th><th scope="col">Status</th><th scope="col" className="num">Filled qty</th><th scope="col" className="num">Entry / exit (USD)</th><th scope="col" className="num">P&amp;L (USD)</th><th scope="col">Source</th><th scope="col">Exit due</th></tr></thead>

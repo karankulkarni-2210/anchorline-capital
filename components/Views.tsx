@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Shell } from "./Shell.tsx";
 import { Status, Unavailable } from "./Status.tsx";
 import { EquityChart } from "./EquityChart.tsx";
@@ -58,14 +59,14 @@ export async function DeskPage({ base, audience, trade, q }: Aud & { trade: numb
         <Kpi label="Today's operating cost (known)" value={todayCost ? usd(todayCost.knownSubtotal) : "unavailable"} sub={todayCost ? `${todayCost.date} ET · ${todayCost.complete ? "every item priced; free-tier items are actual $0" : `${todayCost.unknownItems.length} item(s) unknown, not counted as $0`}` : "No ledger yet"} />
       </div>
       <div className="grid sec">
-        <div className="span-8"><EquityChart points={d.series} start={c.start} /></div>
+        <div className="span-8"><EquityChart points={d.series} start={c.start} extras={d.marks} /></div>
         <aside className="span-4 panel" aria-labelledby="rail-h">
           <PH id="rail-h" icon="alert" title="Exceptions and next exits" />
           <div className="subhead first"><h3>Exits due</h3><span className="chip">{d.health.exits.length}</span></div>
           {d.health.exits.length ? <ul className="items">{d.health.exits.map((x: any) => (
-            <li key={x.id} className="item"><span className="avatar" aria-hidden="true">{String(x.symbol).slice(0, 4)}</span>
+            <li key={x.id}><Link className="item" href={`${base}?trade=${x.id}`} scroll={false} aria-label={`Open evidence for ${x.symbol}, sell by session ${x.deadline ?? "unknown"}`}><span className="avatar" aria-hidden="true">{String(x.symbol).slice(0, 4)}</span>
               <div className="grow"><div className="t">{x.symbol} · {qty(x.qty)} sh</div><div className="d">Must be flat by session {x.deadline ?? "unknown"}</div></div>
-              <span className="chip warn">{x.deadline ?? "unknown"}</span></li>))}</ul>
+              <span className="chip warn">{x.deadline ?? "unknown"}</span><span className="go" aria-hidden="true">→</span></Link></li>))}</ul>
             : <p className="empty">No open positions, so nothing is due to sell.</p>}
           <div className="subhead"><h3>Open exceptions</h3><span className={`chip ${d.health.incidents.length ? "warn" : "ok"}`}>{d.health.incidents.length ? d.health.incidents.length : "All clear"}</span></div>
           {d.health.incidents.length ? <ul className="items">{d.health.incidents.slice(0, 8).map((i: any) => (
@@ -78,7 +79,7 @@ export async function DeskPage({ base, audience, trade, q }: Aud & { trade: numb
           <p className="label" style={{ margin: 0 }}>{d.counts.perSessionToTarget === null ? "No pilot sessions remain." : `${d.counts.perSessionToTarget.toFixed(1)} per remaining session would reach 20 across ${d.counts.remainingSessions} session(s). Context only: never a quota, never changes trading rules.`}</p>
         </aside>
       </div>
-      <div className="sec"><TradeLedger rows={rows} initialQuery={q} selected={trade} /></div>
+      <div className="sec"><TradeLedger rows={rows} initialQuery={q} selected={trade} pipeline={{ seen: d.skipped.eventsSeen, entered: d.skipped.entered, fills: d.counts.fills, verified: d.counts.verified, closed: d.counts.closed }} /></div>
       <section className="sec panel" aria-labelledby="detail-h">
         <PH id="detail-h" icon="layers" title="Desk detail" />
         <Tabs tabs={[
@@ -173,10 +174,61 @@ export async function FamilyPage({ base, audience }: Aud) {
       </div>
       <section className="sec panel" aria-labelledby="drv-h">
         <PH id="drv-h" icon="pie" title="What drove the change" />
-        {v.data.core.exposure.length ? <ul className="items">{v.data.core.exposure.map((e: any) => <li key={e.symbol} className="item"><span className="avatar" aria-hidden="true">{String(e.symbol).slice(0, 4)}</span><div className="grow"><div className="t">{e.symbol}</div><div className="d">{weightPct(e.weight)} of the whole portfolio</div></div></li>)}</ul> : <p className="empty">The portfolio holds no stocks right now, so its value is cash.</p>}
-        <p className="label" style={{ marginTop: 12 }}>Each holding is capped at 10% of the portfolio and sold within three trading days. Paper trading only; no real money is invested.</p>
+        <Drivers core={v.data.core} share={s} />
       </section>
     </Shell>
+  );
+}
+
+const PALETTE = ["#F2994A", "#6EDB9A", "#7FB6FF", "#F5B754", "#FF8F85", "#C9A27E"];
+/** Family drivers, from the same snapshot: where the money sits, what moved it, and the limits around it. */
+function Drivers({ core, share }: { core: any; share: any }) {
+  const w = D(share.weight);
+  const equity = core.equity === null ? null : D(core.equity);
+  const parts = equity && equity.gt(0)
+    ? [...core.exposure.map((e: any, i: number) => ({ label: e.symbol, pct: D(e.weight ?? 0).mul(100), color: PALETTE[i % PALETTE.length] })),
+       { label: "Cash", pct: D(core.cash ?? 0).div(equity).mul(100), color: "#5A524A" }]
+    : [];
+  const realized = D(core.realized).mul(w), unrealized = D(core.unrealized).mul(w);
+  const change = share.change === null ? null : D(share.change);
+  const other = change === null ? null : change.sub(realized).sub(unrealized);
+  const capPct = core.capBps / 100, largest = core.largestWeight === null ? 0 : Number(core.largestWeight) * 100;
+  const row = (label: string, detail: string, v: ReturnType<typeof D> | null) => (
+    <li className="item"><div className="grow"><div className="t">{label}</div><div className="d">{detail}</div></div><span className={`num ${v === null ? "" : tone(v.toFixed(2))}`} style={{ fontWeight: 600 }}>{v === null ? "unavailable" : signedUsd(v.toFixed(2))}</span></li>);
+  return (
+    <div className="drivers">
+      <div>
+        <h3>Where the money sits</h3>
+        {parts.length ? <>
+          <div className="alloc" role="img" aria-label={parts.map((p) => `${p.label} ${p.pct.toFixed(1)}%`).join(", ")}>{parts.map((p) => <span key={p.label} style={{ width: `${p.pct.toFixed(3)}%`, background: p.color }} />)}</div>
+          <div className="legend-row">{parts.map((p) => <span key={p.label}><i style={{ background: p.color }} />{p.label} {p.pct.toFixed(1)}%</span>)}</div>
+          <p className="label" style={{ marginTop: 12 }}>{core.exposure.length ? `${core.exposure.length} stock(s) held; the rest is cash.` : "All cash today: the strategy has not found news that passes every check yet."}</p>
+        </> : <p className="empty">No reconciled snapshot yet.</p>}
+      </div>
+      <div>
+        <h3>What moved your share</h3>
+        <ul className="items">
+          {row("Closed trades", `${core.closedCount} trade(s) sold, × your ${(Number(share.weight) * 100).toFixed(2)}% share`, realized)}
+          {row("Open positions", core.exposure.length ? "Price moves on stocks still held" : "Nothing held, so no open gain or loss", unrealized)}
+          {other !== null && !other.abs().lt("0.01") && row("Other", "Fees and rounding between broker totals", other)}
+          {row("Total change", "Since the $100,000 start", change)}
+        </ul>
+      </div>
+      <div>
+        <h3>Limits that protect it</h3>
+        <div className="meter">
+          <div className="legend-row" style={{ justifyContent: "space-between" }}><span>Largest single stock</span><span>{largest.toFixed(2)}% of {capPct.toFixed(0)}% cap</span></div>
+          <div className="track" style={{ marginTop: 8 }} role="img" aria-label={`Largest single stock ${largest.toFixed(2)} percent of a ${capPct} percent cap`}>
+            <span className="fill" style={{ width: `${Math.min(100, (largest / 12) * 100).toFixed(2)}%` /* track spans 0–12% so the cap line is visible */ }} />
+            <span className="cap" style={{ left: `${((capPct / 12) * 100).toFixed(2)}%` }} />
+          </div>
+        </div>
+        <ul className="items" style={{ marginTop: 16 }}>
+          <li className="item"><span className="chip accent">≤ {core.maxHoldingSessions}</span><div className="grow"><div className="t">Trading days per holding</div><div className="d">Every stock is sold within {core.maxHoldingSessions} sessions</div></div></li>
+          <li className="item"><span className="chip ok">Paper</span><div className="grow"><div className="t">No real money</div><div className="d">A practice account at the broker; no live trading</div></div></li>
+        </ul>
+      </div>
+    </div>
   );
 }
 
@@ -195,7 +247,7 @@ export async function OwnerPage({ base, audience }: Aud) {
         <Kpi label="Largest exposure" value={c.largest ? `${c.largest.symbol} ${weightPct(c.largest.weight)}` : "None"} sub="Committee ceiling 10%" />
       </div>
       <div className="grid sec">
-        <div className="span-8"><EquityChart points={v.data.series} start={c.start} title="Equity versus starting cash" /></div>
+        <div className="span-8"><EquityChart points={v.data.series} start={c.start} title="Equity versus starting cash" extras={v.data.marks} /></div>
         <section className="span-4 panel" aria-labelledby="why-h">
           <PH id="why-h" icon="user" title="Main contributor and risk" />
           <ul className="items">

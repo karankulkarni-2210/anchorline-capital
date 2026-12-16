@@ -14,7 +14,7 @@ export function Shell({ active, base, asOfUtc, sessionET, audience, children }: 
           </Link>
           <span className="pill">Paper portfolio</span>
           <nav className="nav" aria-label="Views">
-            {nav.map(([k, label]) => <Link key={k} href={`${base}/${k}`.replace("//", "/")} aria-current={active === k ? "page" : undefined}>{label}</Link>)}
+            {nav.map(([k, label]) => <Link key={k} prefetch href={k === "desk" && base ? base : `${base}/${k}`} /* the assessor desk lives at /review itself; /review/desk only redirects */ aria-current={active === k ? "page" : undefined}>{label}</Link>)}
           </nav>
           <div className="hdr-meta">
             <span>{audience === "assessor" ? "Assessor view · read-only" : "Private view · read-only"}</span>

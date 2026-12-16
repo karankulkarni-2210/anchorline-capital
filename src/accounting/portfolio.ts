@@ -15,23 +15,27 @@ const num = (v: unknown) => (v === null || v === undefined ? null : String(v));
 
 /** Everything all three views share: one snapshot, so totals are identical across views. */
 export async function core(db: Db, env = "pilot") {
-  const snap = await one<any>(db, "select id, taken_at, session_date::text session_date, equity, cash, last_equity, positions, extract(epoch from now()-taken_at) age from snapshots where env=$1 order by taken_at desc limit 1", [env]);
-  const first = await one<any>(db, "select equity, taken_at from snapshots where env=$1 order by taken_at asc limit 1", [env]);
+  // Independent reads run together: each one is a round trip to the database host.
+  const [snap, first, peak, realized, versions, nowRow] = await Promise.all([
+    one<any>(db, "select id, taken_at, session_date::text session_date, equity, cash, last_equity, positions, extract(epoch from now()-taken_at) age from snapshots where env=$1 order by taken_at desc limit 1", [env]),
+    one<any>(db, "select equity, taken_at from snapshots where env=$1 order by taken_at asc limit 1", [env]),
+    one<any>(db, `select coalesce(max(dd),0) mdd from (select (max(equity) over (order by taken_at) - equity) / nullif(max(equity) over (order by taken_at),0) dd from snapshots where env=$1) x`, [env]),
+    one<any>(db, "select coalesce(sum(realized_pnl),0) r, count(*)::int n from cycles where env=$1 and status='closed'", [env]),
+    db.query<any>("select id, version, diff, effective_from, expires_at, status from policies where env=$1 order by version", [env]),
+    one<any>(db, "select now() t"),
+  ]);
   const warnings: string[] = [];
   const freshness: Freshness = !snap ? "missing" : Number(snap.age) > 180 ? "stale" : "fresh";
   if (!snap) warnings.push("No reconciled broker snapshot yet.");
   else if (freshness === "stale") warnings.push(`Last reconciled ${Math.round(Number(snap.age) / 60)} minutes ago; values shown are the last good snapshot.`);
   if (first && !D(first.equity).eq(STARTING_CASH)) warnings.push(`First observed equity ${first.equity} differs from the $100,000 starting cash; the difference is flagged, not counted as return.`);
-  const peak = await one<any>(db, `select coalesce(max(dd),0) mdd from (select (max(equity) over (order by taken_at) - equity) / nullif(max(equity) over (order by taken_at),0) dd from snapshots where env=$1) x`, [env]);
   const positions = (snap?.positions ?? []) as any[];
   const equity = snap ? D(snap.equity) : null;
   const exposure = positions.map((p) => ({ symbol: p.symbol, qty: String(p.qty), marketValue: String(p.market_value), weight: equity && equity.gt(0) ? D(p.market_value).div(equity).toFixed(6) : null, unrealized: num(p.unrealized_pl) }));
   const largest = exposure.slice().sort((a, b) => Number(b.marketValue) - Number(a.marketValue))[0] ?? null;
-  const realized = await one<any>(db, "select coalesce(sum(realized_pnl),0) r, count(*)::int n from cycles where env=$1 and status='closed'", [env]);
   const unrealized = positions.reduce((s, p) => s.add(p.unrealized_pl ?? 0), D(0));
   const start = D(STARTING_CASH);
-  const versions = await db.query<any>("select id, version, diff, effective_from, expires_at, status from policies where env=$1 order by version", [env]);
-  const dbNow = (await one<any>(db, "select now() t")).t; // DB clock, same as freshness: the web host's clock never decides which rule is shown
+  const dbNow = nowRow.t; // DB clock, same as freshness: the web host's clock never decides which rule is shown
   const pol = effectiveAt(versions.map((v) => ({ ...v, id: Number(v.id) })), new Date(dbNow));
   return {
     env: { snapshotId: snap ? Number(snap.id) : null, asOfUtc: snap ? new Date(snap.taken_at).toISOString() : null, sessionET: snap?.session_date ?? null, freshness, mode: (env === "replay" ? "replay" : "pilot") as "pilot" | "replay", warnings },
@@ -50,6 +54,16 @@ export async function equitySeries(db: Db, env = "pilot") {
     from snapshots where env=$1 group by 1 order by 1`, [env]);
 }
 
+/** Regular-session windows and paper fills (one marker per order and side) for the chart. Real records only. */
+export async function chartMarks(db: Db, env = "pilot") {
+  const [sessions, marks] = await Promise.all([
+    db.query<any>("select session_date::text d, open_utc, close_utc, early_close from sessions where session_date >= (select coalesce(min(taken_at), now())::date - 1 from snapshots where env=$1) and open_utc <= now() + interval '1 day' order by session_date", [env]),
+    db.query<any>("select f.cycle_id, f.side, f.symbol, min(f.filled_at) t, sum(f.qty) qty from fills f where f.env=$1 group by f.cycle_id, f.side, f.broker_order_id, f.symbol order by t", [env]),
+  ]);
+  return { sessions: sessions.map((s) => ({ d: s.d, open: new Date(s.open_utc).toISOString(), close: new Date(s.close_utc).toISOString(), early: !!s.early_close })),
+    marks: marks.map((m) => ({ id: m.cycle_id === null ? null : Number(m.cycle_id), side: m.side as string, symbol: m.symbol as string, t: new Date(m.t).toISOString(), qty: String(m.qty) })) };
+}
+
 export async function ledger(db: Db, env = "pilot") {
   return db.query<any>(`select c.id, c.symbol, c.status, c.entry_qty, c.exit_qty, c.entry_cost, c.exit_proceeds, c.realized_pnl, c.exit_reason, c.forced_exit, c.settlement,
       c.opened_at, c.closed_at, c.first_fill_session::text first_fill_session, c.deadline_session::text deadline_session, c.source_id, e.title, e.url, e.published_at,
@@ -59,13 +73,14 @@ export async function ledger(db: Db, env = "pilot") {
 
 /** A cycle qualifies only when real paper fills exist on both sides within the window and it ended flat. */
 export async function closeCounts(db: Db, env: string, pilotStart: string, pilotEnd: string) {
-  const r = await one<any>(db, `select count(*) filter (where status='closed')::int closed,
+  const [r, fills, orders, remaining] = await Promise.all([one<any>(db, `select count(*) filter (where status='closed')::int closed,
       count(*) filter (where status='closed' and first_fill_session between $2::date and $3::date and (closed_at at time zone 'America/New_York')::date <= $3::date
         and exists (select 1 from fills f where f.cycle_id=cycles.id and f.side='buy' and not f.orphan) and exists (select 1 from fills f where f.cycle_id=cycles.id and f.side='sell' and not f.orphan))::int verified
-    from cycles where env=$1`, [env, pilotStart, pilotEnd]);
-  const fills = await one<any>(db, "select count(*)::int n from fills where env=$1", [env]);
-  const orders = await one<any>(db, "select count(*) filter (where status='filled')::int n from orders where env=$1 and ours", [env]);
-  const remaining = await one<any>(db, "select count(*)::int n from sessions where session_date between greatest($1::date, (now() at time zone 'America/New_York')::date) and $2::date and close_utc > now()", [pilotStart, pilotEnd]);
+    from cycles where env=$1`, [env, pilotStart, pilotEnd]),
+    one<any>(db, "select count(*)::int n from fills where env=$1", [env]),
+    one<any>(db, "select count(*) filter (where status='filled')::int n from orders where env=$1 and ours", [env]),
+    one<any>(db, "select count(*)::int n from sessions where session_date between greatest($1::date, (now() at time zone 'America/New_York')::date) and $2::date and close_utc > now()", [pilotStart, pilotEnd]),
+  ]);
   return { fills: fills.n, completedOrders: orders.n, closed: r.closed, verified: r.verified, remainingSessions: remaining.n, perSessionToTarget: remaining.n ? Math.max(0, VERIFIED_CLOSE_TARGET - r.verified) / remaining.n : null };
 }
 
@@ -89,10 +104,13 @@ export async function evidence(db: Db, cycleId: number, env = "pilot") {
 }
 
 export async function skipped(db: Db, env = "pilot") {
-  const counts = await db.query<any>("select verdict, reason_code, count(*)::int n from decisions where env=$1 and verdict <> 'enter' group by 1,2 order by 3 desc", [env]);
-  const recent = await db.query<any>(`select d.id, d.symbol, d.verdict, d.reason_code, d.adjusted_score, d.shadow_score, d.decided_at, e.title, e.url, e.source_id from decisions d left join events e on e.id=d.event_id where d.env=$1 and d.verdict <> 'enter' order by d.decided_at desc limit 60`, [env]);
-  const events = await one<any>(db, "select count(*)::int n from events where env=$1", [env]);
-  return { counts, recent, eventsSeen: events.n };
+  const [counts, recent, events, entered] = await Promise.all([
+    db.query<any>("select verdict, reason_code, count(*)::int n from decisions where env=$1 and verdict <> 'enter' group by 1,2 order by 3 desc", [env]),
+    db.query<any>(`select d.id, d.symbol, d.verdict, d.reason_code, d.adjusted_score, d.shadow_score, d.decided_at, e.title, e.url, e.source_id from decisions d left join events e on e.id=d.event_id where d.env=$1 and d.verdict <> 'enter' order by d.decided_at desc limit 60`, [env]),
+    one<any>(db, "select count(*)::int n from events where env=$1", [env]),
+    one<any>(db, "select count(*)::int n from decisions where env=$1 and verdict = 'enter'", [env]),
+  ]);
+  return { counts, recent, eventsSeen: events.n, entered: entered.n };
 }
 
 export async function sourceHistory(db: Db, env = "pilot") {
@@ -132,9 +150,11 @@ export async function reports(db: Db, env = "pilot") {
 }
 
 export async function health(db: Db, env = "pilot") {
-  const beats = await db.query<any>("select component, last_ok_at, last_attempt_at, extract(epoch from now()-last_ok_at) age from heartbeats order by component");
-  const incidents = await db.query<any>("select id, key, severity, dependency, message, effect, freezes_entries, last_good_at, next_retry_at, opened_at, recovery from incidents where env=$1 and resolved_at is null order by freezes_entries desc, severity desc, opened_at", [env]);
-  const exits = await db.query<any>("select id, symbol, entry_qty - exit_qty qty, deadline_session::text deadline from cycles where env=$1 and status in ('open','reducing') order by deadline_session", [env]);
+  const [beats, incidents, exits] = await Promise.all([
+    db.query<any>("select component, last_ok_at, last_attempt_at, extract(epoch from now()-last_ok_at) age from heartbeats order by component"),
+    db.query<any>("select id, key, severity, dependency, message, effect, freezes_entries, last_good_at, next_retry_at, opened_at, recovery from incidents where env=$1 and resolved_at is null order by freezes_entries desc, severity desc, opened_at", [env]),
+    db.query<any>("select id, symbol, entry_qty - exit_qty qty, deadline_session::text deadline from cycles where env=$1 and status in ('open','reducing') order by deadline_session", [env]),
+  ]);
   return { beats, incidents, exits, frozen: incidents.filter((i) => i.freezes_entries) };
 }
 

@@ -9,6 +9,6 @@ export function webDb(): Db | null {
   const url = process.env.READONLY_DATABASE_URL;
   if (!url) return null;
   // The fixture replay socket serves one connection at a time.
-  g.__alWebDb ??= connect(url, { max: process.env.DATA_ENV === "replay" ? 1 : 2 }).db;
+  g.__alWebDb ??= connect(url, { max: process.env.DATA_ENV === "replay" ? 1 : 4 } /* role limit is 5 */).db;
   return g.__alWebDb;
 }

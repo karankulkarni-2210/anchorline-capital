@@ -100,3 +100,20 @@ for exits and exceptions, a progress bar for verified closes (context only, neve
 Checks: tsc clean; vitest 9 files, 50 tests passed (adds tests/unit/monotone.test.ts); Playwright 34 passed at all 7 sizes, 4 routes,
 200% zoom, keyboard, axe. Screenshots in artifacts/screens/ inspected at 1440 and 390. Hover tracking checked by hand in the browser.
 Live dashboard served from the read-only role at 05:52 ET: equity $100,000.00, rule version #1, no exceptions.
+
+## Dashboard round 2 (16 Dec 2026, ~06:15 ET)
+
+- Speed: page loads ran ~15 sequential queries to us-east-1 (3–8.5 s measured). Independent reads now run in parallel, the pool is 4
+  (role limit 5), views use a 10 s read cache that serves a copy at most 60 s old while refreshing (src/web/cache.ts, tested),
+  and nav links prefetch. Measured on live: cold 0.8–1.3 s, view switches 21–22 ms over three rounds, no console errors.
+  Fixed: the assessor Desk link pointed at the /review/desk redirect and stalled client navigation (15 s); it now targets /review.
+- Clickability: decorative icon tiles restyled so they no longer look like buttons; exit rows link to trade evidence; fill markers on
+  the chart link to evidence; new real controls (chart range Pilot/Today/All, ledger All/Open/Closed, client-side CSV export).
+- Chart: market-hours bands from the sessions table, buy/sell markers from real fills, stats strip (change, high, low, max drawdown),
+  hourly ET axis for one day, Today shows the full session ahead. Pilot range excludes the 15 Dec dry-run snapshots; All includes them.
+- Ledger: the two rows seen earlier were fixture replay data (labelled simulated). The live pilot has no trades yet; nothing is copied
+  across. Ledger now shows the live pipeline (stories seen → passed checks → fills → verified closes) and an explicit empty state.
+- Family "What drove the change": allocation bar, change split into closed trades / open positions / other × family weight, cap meter.
+- Checks: tsc clean; vitest 10 files, 52 passed (adds cache test; it caught an in-flight sharing bug, fixed); Playwright 34 passed.
+  The range-button aria-label fix landed after the Playwright run and was checked in the accessibility tree only.
+- Worker log: one CONNECT_TIMEOUT / CONNECTION_CLOSED to the database at 06:02–06:06 ET (local network), recovered next tick.

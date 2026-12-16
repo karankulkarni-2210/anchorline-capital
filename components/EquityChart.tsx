@@ -1,11 +1,12 @@
 import { usd, et } from "../src/web/format.ts";
-import { EquityPlot } from "./EquityPlot.tsx";
+import { EquityPlot, type Session, type Mark } from "./EquityPlot.tsx";
+import { PILOT_START } from "../src/web/views.ts";
 
 type Pt = { t: string | Date; equity: string };
 
 /** Equity card: interactive line (hover, touch or arrow keys), a starting-cash rule, gaps for missing marks,
  *  and a data table alternative. Values come only from reconciled broker snapshots. */
-export function EquityChart({ points, start, title = "Equity since pilot start" }: { points: Pt[]; start: string; title?: string }) {
+export function EquityChart({ points, start, title = "Equity since pilot start", extras }: { points: Pt[]; start: string; title?: string; extras?: { sessions: Session[]; marks: Mark[] } }) {
   const head = (
     <div className="ph">
       <span className="ico" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 17l6-6 4 4 8-8" /><path d="M14 7h7v7" /></svg></span>
@@ -19,7 +20,7 @@ export function EquityChart({ points, start, title = "Equity since pilot start" 
     <figure className="panel chart" style={{ margin: 0 }} aria-labelledby="eq-h">
       {head}
       <p id="eq-d" className="sr-only">{`${points.length} reconciled observations from ${et(points[0].t)} to ${et(last.t)}. Latest equity ${usd(last.equity)} against starting cash ${usd(start)}.`}</p>
-      <EquityPlot points={serial} start={String(start)} labelledBy="eq-h eq-d" />
+      <EquityPlot points={serial} start={String(start)} labelledBy="eq-h eq-d" sessions={extras?.sessions} marks={extras?.marks} pilotStart={PILOT_START} />
       <details style={{ marginTop: 12 }}>
         <summary className="label" style={{ minHeight: 44, display: "flex", alignItems: "center", cursor: "pointer" }}>Show data table ({points.length} rows)</summary>
         <div className="scroll-x" style={{ maxHeight: 280, overflowY: "auto" }}>
