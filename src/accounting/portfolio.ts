@@ -116,13 +116,14 @@ export async function skipped(db: Db, env = "pilot") {
 
 /** Stories that reached the language model, newest first, with the model's recorded reasoning and the rule outcome. */
 export async function aiDecisions(db: Db, env = "pilot") {
-  const [recent, stats] = await Promise.all([
-    db.query<any>(`select d.id, d.symbol, d.verdict, d.reason_code, d.adjusted_score, d.decided_at, d.operands->'ai' ai, e.title, e.url, e.source_id, e.published_at
-      from decisions d join events e on e.id=d.event_id where d.env=$1 and d.model_call_id is not null order by d.decided_at desc limit 8`, [env]),
+  const [recent, stats, evidence] = await Promise.all([
+    db.query<any>(`select d.id, d.symbol, d.verdict, d.reason_code, d.adjusted_score, d.decided_at, d.operands->'ai' ai, d.operands->'evidence' evidence, e.title, e.url, e.source_id, e.published_at
+      from decisions d join events e on e.id=d.event_id where d.env=$1 and (d.model_call_id is not null or d.reason_code like 'evidence\_%') order by d.decided_at desc limit 12`, [env]),
     one<any>(db, `select count(*) filter (where model_call_id is not null)::int analysed, count(*) filter (where verdict='enter')::int entered,
       count(*) filter (where model_call_id is not null and decided_at > now() - interval '24 hours')::int analysed24 from decisions where env=$1`, [env]),
+    db.query<any>("select status, count(*)::int n from evidence_documents where env=$1 group by 1 order by 2 desc", [env]),
   ]);
-  return { recent, ...stats };
+  return { recent, ...stats, evidence };
 }
 
 /** Every stored event in exactly one state, with the oldest still waiting; plus the next report's schedule. */

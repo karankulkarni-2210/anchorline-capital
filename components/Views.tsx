@@ -272,7 +272,7 @@ export async function OwnerPage({ base, audience }: Aud) {
 const BEAT: Record<string, string> = { broker_sync: "Broker sync", mail_poll: "Mailbox check", news_feed: "News feed", sec_feed: "SEC filings", model: "AI model", reports: "Daily report", outbox: "Mail outbox", calendar: "Market calendar", worker_fast: "Worker main loop", worker_news: "Worker news loop" };
 function ago(s: number) { return s < 90 ? `${Math.round(s)} s ago` : s < 5400 ? `${Math.round(s / 60)} min ago` : `${(s / 3600).toFixed(1)} h ago`; }
 const REASON: Record<string, string> = { score_below_75: "Score below the 75 entry bar", quote_not_in_source: "Quote not found in the source", not_material_event: "Not a material event", contract_threshold_unverified: "Contract size unverified", invalid_model_output: "Model answer failed validation", entered: "Passed every check: order placed", volume_history_insufficient: "Too little trading history", median_dollar_volume_below_20m: "Too thinly traded", spread_over_35bps: "Bid-ask spread too wide", price_below_5: "Price below $5", stale_quote: "Quote too old", no_two_sided_quote: "No two-sided quote", max_positions: "Position limit reached" };
-const reason = (r: string) => REASON[r] ?? (r.startsWith("model:") ? `Model: ${r.slice(6).replace(/_/g, " ")}` : r.startsWith("direction_") ? `Direction ${r.slice(10)}, not positive` : r.startsWith("link_") ? "Original link could not be verified" : r.replace(/_/g, " "));
+const reason = (r: string) => REASON[r] ?? (r.startsWith("model:") ? `Model: ${r.slice(6).replace(/_/g, " ")}` : r.startsWith("direction_") ? `Direction ${r.slice(10)}, not positive` : r.startsWith("link_") || r.startsWith("evidence_") ? "Original document not verified" : r.replace(/_/g, " "));
 
 /** Historical compliance, separate from current health: a healthy heartbeat never hides a late report. */
 function ReportHealth({ last, next }: { last: any; next: any }) {
@@ -299,23 +299,29 @@ function Funnel({ p }: { p: any }) {
 }
 
 /** What the language model concluded about each analysed story, next to the rule that decided the outcome. */
+const BADGE: Record<string, [string, string]> = { verified_original: ["VERIFIED ORIGINAL", "ok"], verified_sec: ["VERIFIED SEC EXHIBIT", "ok"], verified_release: ["VERIFIED ISSUER RELEASE", "ok"],
+  generic_link: ["GENERIC LINK", "warn"], content_mismatch: ["CONTENT MISMATCH", "warn"], unavailable: ["UNAVAILABLE", "warn"], unverified: ["UNVERIFIED", "warn"] };
+function Badge({ s }: { s?: string }) { const b = s ? BADGE[s] : undefined; return <span className={`chip ${b?.[1] ?? "info"}`}>{b?.[0] ?? "DISCOVERY ONLY"}</span>; }
 function AiDecisions({ a, seen }: { a: any; seen: number }) {
   return (
     <section className="sec panel" aria-labelledby="ai-h">
       <PH id="ai-h" icon="layers" title="AI research decisions" end={<span className="label">{seen} stories seen · {a.analysed} analysed by the model · {a.entered} entered</span>} />
-      <p className="label" style={{ margin: "0 0 12px" }}>The model only extracts and grades the evidence; fixed rules make the call. Every quote must appear word for word in the original story, and the score must reach 75.</p>
+      <p className="label" style={{ margin: "0 0 12px" }}>The original document is fetched and checked before the model reads it. The model cites numbered passages; the evidence shown is cut from that document, never written by the model. Fixed rules make the call, and the score must reach 75.</p>
+      {a.evidence?.length ? <p className="label" style={{ margin: "0 0 12px" }}>Original documents checked: {a.evidence.map((x: any) => `${x.n} ${(BADGE[x.status]?.[0] ?? x.status).toLowerCase()}`).join(" · ")}. Stories analysed before this check show as discovery only.</p> : null}
       {a.recent.length ? <ul className="items">{a.recent.map((r: any) => (
         <li key={r.id} className="item ai" style={{ alignItems: "flex-start" }}>
           <span className="avatar" aria-hidden="true">{String(r.symbol ?? "—").slice(0, 4)}</span>
           <div className="grow">
             <div className="t"><a href={r.url} target="_blank" rel="noreferrer noopener">{r.title}</a></div>
             <div className="d">{r.symbol} · {String(r.source_id).replace("alpaca:", "")} · published {et(r.published_at)} · decided {et(r.decided_at)}{r.ai?.promptVersion ? ` · prompt ${r.ai.promptVersion}` : ""}{r.ai?.model ? ` · ${r.ai.model}` : ""}</div>
-            {r.ai ? <dl className="ai-dl">
+            <div style={{ margin: "4px 0" }}><Badge s={r.evidence?.status} />{r.evidence?.url && r.evidence.url !== r.url ? <> <a className="label" href={r.evidence.url} target="_blank" rel="noreferrer noopener">original document</a></> : null}</div>
+            {r.ai ? <details><summary className="label">Evidence and model reasoning</summary><dl className="ai-dl">
               <div><dt>Model read</dt><dd>{r.ai.category}, {r.ai.direction}, {r.ai.material ? "material" : "not material"}</dd></div>
-              {r.ai.quote && <div><dt>Evidence quoted</dt><dd>“{r.ai.quote}”</dd></div>}
+              {r.evidence?.passages?.length ? <div><dt>Verified passage {r.evidence.passages.map((p: any) => p.id).join(", ")}</dt><dd>“{r.evidence.passages.map((p: any) => p.text).join(" ")}”</dd></div>
+                : r.ai.quote && <div><dt>Quoted by the model (discovery text)</dt><dd>“{r.ai.quote}”</dd></div>}
               {r.ai.mechanism && <div><dt>Why it could matter</dt><dd>{r.ai.mechanism}</dd></div>}
               {r.ai.invalidation && <div><dt>What would prove it wrong</dt><dd>{r.ai.invalidation}</dd></div>}
-            </dl> : <p className="d" style={{ margin: "4px 0 0" }}>Analysed before reasoning was recorded on decisions; the outcome below is from the rules.</p>}
+            </dl></details> : r.evidence ? <p className="d" style={{ margin: "4px 0 0" }}>Not sent to the model: the original document failed verification ({String(r.evidence.reason).replace(/_/g, " ")}).</p> : <p className="d" style={{ margin: "4px 0 0" }}>Analysed before reasoning was recorded on decisions; the outcome below is from the rules.</p>}
           </div>
           <div className="ai-out"><span className={`chip ${r.verdict === "enter" ? "ok" : r.verdict === "veto" ? "warn" : "info"}`}>{r.verdict === "enter" ? "Entered" : r.verdict === "veto" ? "Vetoed" : "Skipped"}</span>
             <div className="label">{reason(r.reason_code)}</div>{r.adjusted_score !== null && <div className="label">Score {Number(r.adjusted_score).toFixed(0)} / 75</div>}</div>
