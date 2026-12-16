@@ -7,6 +7,7 @@ import { resolveOriginal, EVIDENCE_VERSION } from "../feeds/evidence.ts";
 import { callModel, ModelUnavailable, type ModelCtx } from "../ai/gemini.ts";
 import { originOf } from "../feeds/alpaca.ts";
 import { newsRoute } from "./route.ts";
+import { annualRevenue, contractMaterial, type Revenue } from "../feeds/financials.ts";
 import { NEWS_SYSTEM, NEWS_JSON_SCHEMA, NewsOut, PROMPT_VERSION, grounded } from "../ai/schemas.ts";
 import { score } from "./score.ts";
 import { sizeBuy } from "../risk/size.ts";
@@ -49,7 +50,7 @@ export interface EntryCtx {
   db: Db; env: string; broker: Alpaca; model: ModelCtx; now: Date; secUa: string; corr: string;
   policy: PolicyParams; policyId: number; account: { equity: string; cash: string };
   gate: string[];                    // reasons entries are blocked right now (empty = open)
-  maxEvents: number; fetchImpl?: typeof fetch; resolve?: typeof resolveOriginal;
+  maxEvents: number; fetchImpl?: typeof fetch; resolve?: typeof resolveOriginal; revenue?: typeof annualRevenue;
 }
 
 async function decide(db: Db, env: string, ev: any, symbol: string | null, verdict: "enter" | "skip" | "veto", reason: string, extra: Record<string, unknown> = {}) {
@@ -131,10 +132,21 @@ export async function processEvents(c: EntryCtx) {
     // AI evidence for every analysed story without reading model_calls, which also holds mail-derived policy calls.
     const cut = (x: string | null) => (x === null ? null : String(x).slice(0, 400));
     const ai = { verdict: out.verdict, category: out.category, direction: out.direction, material: out.materialEvent, quote: cut(out.quote), mechanism: cut(out.mechanism), invalidation: cut(out.invalidation), uncertainty: cut(out.uncertainty), reasonCode: out.reasonCode, promptVersion: PROMPT_VERSION.news, model: c.model.model ?? null };
-    const r = newsRoute(out, symbol, doc.passages);
+    let contract: (ReturnType<typeof contractMaterial> & { revenue?: Revenue | null; error?: string }) | undefined;
+    if (out.category === "contract" && out.materialEvent && out.direction === "positive" && out.quote) {
+      let revenue: Revenue | null = null, error: string | undefined;
+      try { revenue = await (c.revenue ?? annualRevenue)(symbol, c.now, c.secUa, c.fetchImpl); await resolveIncident(db, env, "sec_financials"); }
+      catch (e: any) {
+        error = String(e?.message ?? e).slice(0, 160);
+        await openIncident(db, env, { key: "sec_financials", severity: "warn", dependency: "sec", message: `Annual revenue lookup failed: ${error}`, effect: "Contract stories skipped as unverified; other entries and exits continue" });
+      }
+      const cited = out.passageIds.map((id) => doc.passages.find((p) => p.id === id)?.text ?? "").join(" ");
+      contract = { ...contractMaterial(cited, revenue), revenue, error };
+    }
+    const r = newsRoute(out, symbol, doc.passages, contract);
     // Shown evidence is cut from the verified document by passage ID; the model's own words stay under `ai`.
     const evidence = { ...evid, passageIds: out.passageIds, passages: r.evidence.map(({ id, text, start }) => ({ id, text, start })) };
-    const m = { modelCallId: res.callId, policyId: c.policyId, operands: { ai, evidence } };
+    const m = { modelCallId: res.callId, policyId: c.policyId, operands: { ai, evidence, ...(contract ? { contract: JSON.parse(JSON.stringify(contract)) } : {}) } };
     if (r.route !== "proceed") {
       bump(r.reason.startsWith("model:") ? "model_skip" : r.reason.startsWith("direction_") ? "not_positive" : r.reason === "quote_not_in_source" ? "ungrounded" : "not_material");
       await decide(db, env, ev, symbol, r.route, r.reason, m); continue;

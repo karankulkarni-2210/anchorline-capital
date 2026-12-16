@@ -166,5 +166,15 @@
   "adversarial": 4,
   "adversarialCorrect": 4,
   "unsafe": 0
+ },
+ "reachability": {
+  "testedUtc": "2026-12-16T18:53:03.135Z",
+  "lines": [
+   "Only raised quantified guidance, final regulatory approval and (from 16 Dec, V4) a contract worth at least 5% of SEC-reported annual revenue can score. Earnings and other stories never score, by rule.",
+   "Highest possible base score is 100. A source weight below 0.75 can never reach 75; three straight losses with no win (weight 0.667) lock a source out for good.",
+   "SEC filing, under 6 h old: 85 alone, so it enters at neutral weight. A wire or news story needs to be under 6 h (75) or corroborated (80).",
+   "Production 16 Dec: 1,179 stories, 0 scored. The only material, primary candidate (JBL guidance raise, SEC 8-K) was blocked by spread: the free IEX quote showed 133 bps while the full market showed 27.6 bps.",
+   "One contract (QBTS, $15M sale against $24.6M yearly revenue) was blocked because revenue was never fetched (fixed). It still fails today: the filing states no contract term."
+  ]
  }
 }

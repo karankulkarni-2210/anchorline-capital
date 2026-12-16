@@ -13,9 +13,11 @@ export function cached<T>(key: string, load: () => Promise<T>, now = Date.now): 
   const hit = cache.get(key), age = hit ? now() - hit.at : Infinity;
   if (hit && age < TTL_MS) return hit.p;
   const run = () => {
+    const t0 = now();
     const p = load().then((v) => { lastGood.set(key, { at: now(), v }); return v; });
     return p.catch((e) => {
       const good = lastGood.get(key);
+      diag(key, e, now() - t0, good ? "served_last_good" : "unavailable");
       if (!good) throw e;
       return { ...good.v, degraded: { reason: String(e?.code ?? e?.message ?? "database_unreachable").slice(0, 80), lastGoodUtc: new Date(good.at).toISOString() } };
     });
@@ -29,4 +31,13 @@ export function cached<T>(key: string, load: () => Promise<T>, now = Date.now): 
   cache.set(key, { at: now(), p }); // concurrent callers share this in-flight load
   p.then((v: any) => { if (v?.degraded && cache.get(key)?.p === p) cache.delete(key); }, () => { if (cache.get(key)?.p === p) cache.delete(key); }); // degraded or failed loads are never cached
   return p;
+}
+
+/** One structured line per failed dashboard load (Vercel runtime log). Error code and class only: no SQL, connection
+ *  string, row data or message text that could carry infrastructure detail. */
+export function diag(view: string, e: any, ms: number, recovery: "served_last_good" | "unavailable") {
+  const code = String(e?.code ?? e?.name ?? "error").slice(0, 40);
+  console.error(JSON.stringify({ evt: "dashboard_load_failed", corr: Math.random().toString(36).slice(2, 10), view, component: "view_snapshot", dependency: "postgres",
+    category: /TIMEOUT|ETIMEDOUT/i.test(code) ? "timeout" : /CONN|ECONN|EPIPE|57P|53300/i.test(code) ? "connection" : "query", code, ms, recovery,
+    at: new Date().toISOString(), revision: (process.env.VERCEL_GIT_COMMIT_SHA ?? "local").slice(0, 7) }));
 }

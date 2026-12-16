@@ -69,3 +69,19 @@ describe("passage-grounded routing (injected faults)", () => {
     expect(newsRoute({ ...ok, passageIds: [] }, "FIZZ", P).route).toBe("veto");
   });
 });
+
+describe("grounding normalization (16 Dec production false vetoes NGVT, ABM; CRTO stays vetoed)", async () => {
+  const { grounded } = await import("../../src/ai/schemas.ts");
+  const { htmlToText } = await import("../../src/feeds/verify.ts");
+  it("curly quotes and bullets in the model quote match the decoded document", () => {
+    const doc = htmlToText("Ingevity Corporation (NYSE: NGVT) today announced that it has entered into a definitive agreement to sell its Advanced Polymer Technologies (&#x201c;APT&#x201d;) segment for $170 million in cash.");
+    expect(grounded("to sell its Advanced Polymer Technologies (“APT”) segment for $170 million in cash", doc)).toBe(true);
+    const abm = htmlToText("including organic growth of 4.1% and acquisition-related growth of 1.7% &#x2022; Net income increased 90% to $66.1 million");
+    expect(grounded("acquisition-related growth of 1.7% • Net income increased 90% to $66.1 million", abm)).toBe(true);
+  });
+  it("a changed number is still not grounded (CRTO: $1.5 billion vs $1.2 billion)", () => {
+    const doc = htmlToText("binding offer to acquire Criteo for $27.50 per share in cash, representing approximately $1.2 billion, net of cash");
+    expect(grounded("representing an equity value of approximately $1.5 billion", doc)).toBe(false);
+    expect(grounded("approximately $1.5 billion", doc)).toBe(false);
+  });
+});

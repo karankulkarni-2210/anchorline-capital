@@ -33,3 +33,14 @@ describe("database outage on the dashboard (16 Dec CONNECT_TIMEOUT, digest 87225
     await expect(cached("k4", async () => { throw Object.assign(new Error("x"), { code: "CONNECT_TIMEOUT" }); })).rejects.toThrow();
   });
 });
+
+describe("diagnostics (V4 phase 2)", async () => {
+  const { diag } = await import("../../src/web/cache.ts");
+  it("logs category, recovery and revision without leaking the error message", () => {
+    const lines: string[] = []; const orig = console.error; console.error = (s: string) => lines.push(s);
+    try { diag("desk", Object.assign(new Error("password=hunter2 host=db.internal"), { code: "CONNECT_TIMEOUT" }), 12000, "served_last_good"); } finally { console.error = orig; }
+    const j = JSON.parse(lines[0]);
+    expect(j).toMatchObject({ evt: "dashboard_load_failed", view: "desk", category: "timeout", recovery: "served_last_good", dependency: "postgres" });
+    expect(lines[0]).not.toMatch(/hunter2|db\.internal/);
+  });
+});

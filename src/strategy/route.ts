@@ -5,7 +5,7 @@ import { applyPatch, type Operation, type PolicyParams } from "../policy/reducer
 /** Deterministic checks applied to a news answer before any link, market or risk check. Shared by the live pipeline
  *  and the golden evaluation, so the evaluation measures the code that trades. "proceed" is not an order: link
  *  verification, liquidity, quote, score >= 75 and sizing still follow. */
-export function newsRoute(out: NewsOut, symbol: string, passages: Passage[]): { route: "skip" | "veto" | "proceed"; reason: string; material: boolean; evidence: Passage[] } {
+export function newsRoute(out: NewsOut, symbol: string, passages: Passage[], contract?: { material: boolean; reason: string }): { route: "skip" | "veto" | "proceed"; reason: string; material: boolean; evidence: Passage[] } {
   const none = { material: false, evidence: [] as Passage[] };
   if (out.verdict !== "candidate" || out.issuerId !== symbol) return { route: "skip", reason: `model:${out.reasonCode}`.slice(0, 80), ...none };
   if (out.direction !== "positive") return { route: "skip", reason: `direction_${out.direction}`, ...none };
@@ -14,8 +14,10 @@ export function newsRoute(out: NewsOut, symbol: string, passages: Passage[]): { 
   if (!cited.length || cited.some((p) => !p)) return { route: "veto", reason: "passage_not_in_document", ...none };
   const evidence = cited as Passage[];
   if ((out.quote ?? "").replace(/\s+/g, " ").trim().length < 12 || !grounded(out.quote, evidence.map((p) => p.text).join(" "))) return { route: "veto", reason: "quote_not_in_source", ...none };
-  const material = out.materialEvent && (out.category === "guidance" || out.category === "regulatory");
-  if (!material) return { route: "skip", reason: out.category === "contract" ? "contract_threshold_unverified" : "not_material_event", material, evidence };
+  // A contract is material only when the deterministic check (value and term from the grounded quote vs SEC annual
+  // revenue, src/feeds/financials.ts) says so; without that check it stays unverified.
+  const material = out.materialEvent && (out.category === "guidance" || out.category === "regulatory" || (out.category === "contract" && contract?.material === true));
+  if (!material) return { route: "skip", reason: out.category === "contract" ? (out.materialEvent && contract ? contract.reason : "contract_threshold_unverified") : "not_material_event", material, evidence };
   return { route: "proceed", reason: "evidence_ok", material, evidence };
 }
 

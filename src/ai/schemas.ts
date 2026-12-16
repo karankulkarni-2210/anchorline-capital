@@ -49,6 +49,8 @@ export const POLICY_JSON_SCHEMA = {
 /** Exact-substring grounding check, whitespace-normalized. */
 export function grounded(quote: string | null, text: string): boolean {
   if (!quote) return false;
-  const n = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
+  // Same normalization on both sides (16 Dec: model quoted “APT” and •, stored text had " and &#x2022; → false vetoes). Digits untouched.
+  const n = (s: string) => s.normalize("NFKC").replace(/[\u2018\u2019\u201A\u2032]/g, "'").replace(/[\u201C\u201D\u201E\u2033]/g, '"')
+    .replace(/[\u2010-\u2015\u2212]/g, "-").replace(/[\u2022\u00B7]/g, " ").replace(/[\u00A0\u2007\u202F]/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
   return n(quote).length >= 2 && n(text).includes(n(quote));
 }

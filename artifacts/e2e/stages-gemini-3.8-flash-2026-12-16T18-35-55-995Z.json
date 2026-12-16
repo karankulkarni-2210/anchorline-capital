@@ -1,0 +1,190 @@
+{
+  "kind": "REAL model, isolated broker/email/web (no Alpaca orders, no mail sent)",
+  "model": "gemini-3.8-flash",
+  "startedUtc": "2026-12-16T18:35:55.995Z",
+  "finishedUtc": "2026-12-16T18:36:08.333Z",
+  "stages": [
+    {
+      "n": 1,
+      "name": "isolated database migrated",
+      "pass": true,
+      "evidence": "5 migrations"
+    },
+    {
+      "n": 2,
+      "name": "exchange calendar synced",
+      "pass": true,
+      "evidence": "5 sessions 14–18 Dec"
+    },
+    {
+      "n": 3,
+      "name": "broker reconciled to a snapshot",
+      "pass": true,
+      "evidence": "{\"n\":2,\"e\":\"100000.0000\"}"
+    },
+    {
+      "n": 4,
+      "name": "base policy v1 recorded",
+      "pass": true,
+      "evidence": "{\"version\":1}"
+    },
+    {
+      "n": 5,
+      "name": "authenticated rule mail stored",
+      "pass": true,
+      "evidence": "[{\"status\":\"applied\"}]"
+    },
+    {
+      "n": 6,
+      "name": "6% cap applied with parent policy id",
+      "pass": true,
+      "evidence": "{\"versions\":2,\"maxWeightBps\":600}"
+    },
+    {
+      "n": 7,
+      "name": "pre-open report sent to the squad address (fake SMTP)",
+      "pass": true,
+      "evidence": "[\"Anchorline | 2026-12-16 | No news | Paper (late)\"]"
+    },
+    {
+      "n": 8,
+      "name": "outbox records report accepted",
+      "pass": true,
+      "evidence": "[{\"status\":\"accepted\"}]"
+    },
+    {
+      "n": 9,
+      "name": "news ingested and stored once",
+      "pass": true,
+      "evidence": "{\"n\":1,\"s\":\"alpaca:benzinga\"}"
+    },
+    {
+      "n": 10,
+      "name": "original document retrieved before the model",
+      "pass": true,
+      "evidence": "{\"status\":\"verified_original\",\"publisher\":\"www.benzinga.com\",\"content_hash\":\"d651773975dd451415081258eb64eece148ee1be321a7e62eadeef78a874ef69\"}"
+    },
+    {
+      "n": 11,
+      "name": "document split into hashed passages; navigation removed",
+      "pass": true,
+      "evidence": "1 passages"
+    },
+    {
+      "n": 12,
+      "name": "model called once with a valid structured answer",
+      "pass": true,
+      "evidence": "{\"n\":1,\"v\":true,\"pv\":\"news-v2\"}"
+    },
+    {
+      "n": 13,
+      "name": "model cited passage IDs that exist",
+      "pass": true,
+      "evidence": "[\"P001\"]"
+    },
+    {
+      "n": 14,
+      "name": "shown evidence is the document's own text containing the fact",
+      "pass": true,
+      "evidence": "ACME Inc. (NASDAQ: ACME) today raises full-year revenue guidance to $5.2 billion from $4.8 billion, citing stronger orders. Chief executive officer said demand is broad-based. The company will discuss results on a call."
+    },
+    {
+      "n": 15,
+      "name": "liquidity check passed with operands",
+      "pass": true,
+      "evidence": "{\"medianDv\":100001000}"
+    },
+    {
+      "n": 16,
+      "name": "quote fresh and spread within 35 bps",
+      "pass": true,
+      "evidence": "2.00"
+    },
+    {
+      "n": 17,
+      "name": "score at or above 75 recorded with shadow",
+      "pass": true,
+      "evidence": "{\"adjusted\":\"75.000\",\"shadow\":\"75.000\"}"
+    },
+    {
+      "n": 18,
+      "name": "sized under the authenticated 6% cap",
+      "pass": true,
+      "evidence": "{\"qty\":53,\"cost\":5306.89,\"k\":\"0.06\"}"
+    },
+    {
+      "n": 19,
+      "name": "cash reserved before dispatch",
+      "pass": true,
+      "evidence": "{\"amount\":\"5306.8900\",\"status\":\"held\"}"
+    },
+    {
+      "n": 20,
+      "name": "one paper limit order with a client order id",
+      "pass": true,
+      "evidence": "[{\"side\":\"buy\",\"qty\":\"53\",\"limit\":\"100.13\"}]"
+    },
+    {
+      "n": 21,
+      "name": "funnel reported the order",
+      "pass": true,
+      "evidence": "{\"ordered\":1}"
+    },
+    {
+      "n": 22,
+      "name": "buy fill ingested once",
+      "pass": true,
+      "evidence": "{\"n\":1,\"q\":\"53.000000\"}"
+    },
+    {
+      "n": 23,
+      "name": "cycle opened with a 3-session deadline",
+      "pass": true,
+      "evidence": "{\"status\":\"open\",\"dl\":\"2026-12-18\"}"
+    },
+    {
+      "n": 24,
+      "name": "exposure within the active cap after fill",
+      "pass": true,
+      "evidence": "{\"value\":5301.0599999999995,\"equity\":\"99999.4700\"}"
+    },
+    {
+      "n": 25,
+      "name": "exit rule fired (take-profit) and a sell was submitted",
+      "pass": true,
+      "evidence": "{\"reason\":\"take_profit\",\"qty\":\"53\"}"
+    },
+    {
+      "n": 26,
+      "name": "cycle closed flat with realized P&L",
+      "pass": true,
+      "evidence": "{\"status\":\"closed\",\"realized_pnl\":\"237.440000\"}"
+    },
+    {
+      "n": 27,
+      "name": "source weight updated exactly once from the close",
+      "pass": true,
+      "evidence": "[{\"prior_weight\":\"1.000000\",\"new_weight\":\"1.142857\"}]"
+    },
+    {
+      "n": 28,
+      "name": "every step audited with a correlation id",
+      "pass": true,
+      "evidence": "{\"n\":10,\"c\":0}"
+    },
+    {
+      "n": 29,
+      "name": "no unresolved critical incident at the end",
+      "pass": true,
+      "evidence": "[]"
+    },
+    {
+      "n": 30,
+      "name": "isolation: no row written under the pilot env",
+      "pass": true,
+      "evidence": "0 pilot rows"
+    }
+  ],
+  "passed": 30,
+  "total": 30
+}

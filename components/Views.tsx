@@ -91,7 +91,7 @@ export async function DeskPage({ base, audience, trade, q }: Aud & { trade: numb
       <Positions exposure={c.exposure} cap={cap} exits={d.health.exits} />
       <AiDecisions a={d.ai} seen={d.skipped.eventsSeen} />
       <Funnel p={d.pipe} />
-      <Validation />
+      <Validation d={{ ...d, asOfUtc: v.asOfUtc }} />
       <div className="sec"><TradeLedger rows={rows} initialQuery={q} selected={trade} pipeline={{ seen: d.skipped.eventsSeen, entered: d.skipped.entered, fills: d.counts.fills, verified: d.counts.verified, closed: d.counts.closed }} /></div>
       <section className="sec panel" aria-labelledby="detail-h">
         <PH id="detail-h" icon="layers" title="Desk detail" />
@@ -295,13 +295,20 @@ function ReportHealth({ last, next }: { last: any; next: any }) {
 }
 
 /** Simulated validation, kept apart from pilot evidence: nothing here is a trade, fill or pilot record. */
-function Validation() {
+function Validation({ d }: { d: any }) {
   const candidate = { materialEvent: true, primary: false, accountableReporting: true, ageHours: 2, corroborated: true };
   const steps: [string, number, number][] = [["Start", 0, 0], ["After a loss", 0, 1], ["After a second loss", 0, 2], ["After a win", 1, 2]];
   const e = VALIDATION.e2e, g = VALIDATION.golden;
   return (
     <section className="sec panel" aria-labelledby="val-h">
-      <PH id="val-h" icon="layers" title="Evidence & learning check" />
+      <PH id="val-h" icon="layers" title="Execution & learning validation" />
+      <h3 className="label">Production evidence (real paper account)</h3>
+      <div className="scroll-x"><table className="tbl rows"><tbody>
+        {([["Eligible candidates (entered)", d.skipped.entered], ["Paper fills", d.counts.fills], ["Completed orders", d.counts.completedOrders], ["Verified completed trades", `${d.counts.verified} of ${d.counts.closed} closed`], ["Learning updates from real outcomes", d.counts.verified ? "see Source history" : "0: no closed trade yet"], ["Last reconciliation", d.asOfUtc ? et(d.asOfUtc) : "unavailable"]] as [string, any][]).map(([k, v]) => (
+          <tr key={k}><td data-label="Item">{k}</td><td data-label="Value" className="num">{String(v)}</td></tr>))}
+      </tbody></table></div>
+      <h3 className="label" style={{ marginTop: 12 }}>Can the rules produce an entry? (production scoring code, tested {et(VALIDATION.reachability.testedUtc)})</h3>
+      <ul className="label" style={{ margin: "0 0 12px" }}>{VALIDATION.reachability.lines.map((x: string) => <li key={x}>{x}</li>)}</ul>
       <p className="banner warn" role="note" style={{ margin: "0 0 12px" }}><strong>SIMULATED VALIDATION — NO BROKER ORDERS PLACED.</strong> Isolated runs on a separate in-memory database with a fake broker and fake mail. None of these numbers are pilot trades, and none are counted in equity, the ledger or the 20-trade total.</p>
       <h3 className="label">How one news source's weight learns (production formula, base-90 story)</h3>
       <div className="scroll-x"><table className="tbl rows"><thead><tr><th scope="col">Step</th><th scope="col" className="num">Source weight</th><th scope="col" className="num">Score (needs 75)</th><th scope="col">Decision</th></tr></thead>
