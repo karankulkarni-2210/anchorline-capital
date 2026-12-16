@@ -44,7 +44,24 @@ The integration suite covers the path from verified catalyst to sized limit buy,
 - Stories that failed verification say why. The panel heading shows counts by evidence status.
 - Checked live at https://anchorline-capital-pi.vercel.app/review: no horizontal overflow and no application error.
 
-## F. Tests — 84/84 vitest, tsc clean, next build passes.
+## F. Tests and independent check
+- 87/87 vitest. tsc is clean.
+- Real Gemini golden run on `news-v2`: 30/30 core, 4/4 adversarial, 0 unsafe, 0 invalid, 29,192 tokens over 34 calls (`artifacts/eval/golden-gemini-3.8-flash-2026-12-16T17-30-47-140Z.json`).
+
+The independent checker (risk-compliance-checker) found the defects below.
+
+**Fixed**, each with a test that fails on the pre-fix code:
+1. **HIGH:** a fetched but skipped story counted as corroboration, so 65 became 80. Now only a story that passes every evidence check counts.
+2. **HIGH:** a 2-character quote passed grounding. The minimum is now 12 characters.
+3. **MED:** one-letter tickers (A, T, ON) matched ordinary words. A bare ticker now counts only in exchange or cashtag form, or at 4+ characters; otherwise the company name must appear.
+4. **MED:** the cheap-check order was newest-first. It now alternates fairly too.
+5. **MED:** a pass could outrun the lease. Retrieval is capped at 15 s in total, model calls stop starting at 50 s, the lease is 240 s and the watchdog fires at 270 s.
+6. **LOW (#8):** a model slot was counted before verification. It is now counted only when the model is called.
+
+**Open (low):**
+- Only the first ~24k characters (60 passages) of a document are passed to the model, so a fact deep in a long exhibit cannot verify (fails closed).
+- A paywall page longer than 1,500 characters is not caught by the wall check. It still has to name the issuer, and the quote must be in it.
+- The web role can read fixture rows in `evidence_documents`. They hold public text only, and the pilot views filter env='pilot'.
 
 ## G. Not done from the brief (named, not hidden)
 - The 30-stage E2E with real Gemini.

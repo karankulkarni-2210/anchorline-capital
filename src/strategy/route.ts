@@ -13,7 +13,7 @@ export function newsRoute(out: NewsOut, symbol: string, passages: Passage[]): { 
   const cited = out.passageIds.map((id) => passages.find((p) => p.id === id));
   if (!cited.length || cited.some((p) => !p)) return { route: "veto", reason: "passage_not_in_document", ...none };
   const evidence = cited as Passage[];
-  if (!grounded(out.quote, evidence.map((p) => p.text).join(" "))) return { route: "veto", reason: "quote_not_in_source", ...none };
+  if ((out.quote ?? "").replace(/\s+/g, " ").trim().length < 12 || !grounded(out.quote, evidence.map((p) => p.text).join(" "))) return { route: "veto", reason: "quote_not_in_source", ...none };
   const material = out.materialEvent && (out.category === "guidance" || out.category === "regulatory");
   if (!material) return { route: "skip", reason: out.category === "contract" ? "contract_threshold_unverified" : "not_material_event", material, evidence };
   return { route: "proceed", reason: "evidence_ok", material, evidence };

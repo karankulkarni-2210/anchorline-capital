@@ -57,11 +57,12 @@ const fail = (discoveryUrl: string, status: EvidenceStatus, reason: string, fina
 export async function resolveOriginal(url: string, symbol: string, issuerName: string | null, ua: string, fetchImpl: typeof fetch = fetch): Promise<EvidenceDoc> {
   const g0 = genericUrl(url); if (g0) return fail(url, "generic_link", g0, url);
   let cur = url;
+  const budget = AbortSignal.timeout(15_000); // whole retrieval, all hops and the body read
   for (let hop = 0; hop < 4; hop++) {
     let u: URL; try { u = new URL(cur); } catch { return fail(url, "unavailable", "bad_url"); }
     if (u.protocol !== "https:" || !ALLOWED_HOSTS.includes(u.hostname) || (u.port && u.port !== "443")) return fail(url, "unverified", "host_not_allowed", cur);
     let res: Response;
-    try { res = await fetchImpl(cur, { redirect: "manual", headers: { "user-agent": ua, accept: "text/html,application/xhtml+xml" }, signal: AbortSignal.timeout(12000) }); }
+    try { res = await fetchImpl(cur, { redirect: "manual", headers: { "user-agent": ua, accept: "text/html,application/xhtml+xml" }, signal: budget }); }
     catch (e: any) { return fail(url, "unavailable", `fetch_failed:${e?.name ?? "error"}`, cur); }
     if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
       cur = new URL(res.headers.get("location")!, cur).toString();
@@ -70,7 +71,8 @@ export async function resolveOriginal(url: string, symbol: string, issuerName: s
     }
     if (res.status !== 200) return fail(url, "unavailable", `http_${res.status}`, cur);
     const reader = res.body?.getReader(); let html = "", bytes = 0;
-    if (reader) { const dec = new TextDecoder(); while (bytes < 2_000_000) { const { done, value } = await reader.read(); if (done) break; bytes += value.length; html += dec.decode(value, { stream: true }); } reader.cancel().catch(() => {}); }
+    try { if (reader) { const dec = new TextDecoder(); while (bytes < 2_000_000) { const { done, value } = await reader.read(); if (done) break; bytes += value.length; html += dec.decode(value, { stream: true }); } reader.cancel().catch(() => {}); } }
+    catch (e: any) { return fail(url, "unavailable", `read_failed:${e?.name ?? "error"}`, cur); }
     const canonical = meta(html, /<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)["']/i) ?? meta(html, /<meta[^>]+property=["']og:url["'][^>]+content=["']([^"']+)["']/i);
     if (canonical) { const g = genericUrl(new URL(canonical, cur).toString()); if (g) return fail(url, "generic_link", `canonical_${g}`, cur); }
     const text = articleText(html);
@@ -78,7 +80,10 @@ export async function resolveOriginal(url: string, symbol: string, issuerName: s
     if (SOFT404.test(text.slice(0, 600)) || text.length < 40) return fail(url, "unavailable", "soft_404_or_empty", cur);
     const lower = ` ${text.toLowerCase().replace(/[^a-z0-9 ]/g, " ")} `;
     const core = issuerName ? coreName(issuerName) : "";
-    const named = new RegExp(`\\b${symbol.replace(".", "\\.")}\\b`).test(text) || (core.length >= 3 && lower.includes(` ${core} `));
+    // A bare ticker counts only in exchange or cashtag form (A, T, ON, NOW are ordinary words); otherwise the company name.
+    const sym = symbol.replace(".", "\\.");
+    const named = new RegExp(`(\\b(NYSE|NASDAQ|Nasdaq|NYSE American|Cboe|OTC)\\s*[:\\-]\\s*${sym}\\b|\\$${sym}\\b)`).test(text)
+      || (symbol.length >= 4 && new RegExp(`\\b${sym}\\b`).test(text)) || (core.length >= 3 && lower.includes(` ${core} `));
     if (!named) return { ...fail(url, "content_mismatch", "issuer_not_named_in_document", cur), canonicalUrl: canonical };
     const host = new URL(cur).hostname;
     const status: EvidenceStatus = host.endsWith("sec.gov") ? "verified_sec" : WIRE_HOSTS.includes(host) ? "verified_release" : "verified_original";

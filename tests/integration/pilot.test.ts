@@ -179,6 +179,21 @@ describe("execution", () => {
     }
     expect(passes).toBeLessThan(6); // 10 old stories, 2 of 4 slots per pass reserved for the longest-waiting
   });
+  it("a story the rules skipped is never corroboration (checker #1: 65 must not become 80)", async () => {
+    const NEG = "ACME recalls its flagship product after safety complaints";
+    const m = fakeModel([{ match: /recalls/, out: (i: any) => ({ ...newsModel.out(i), direction: "negative", quote: NEG }) }, newsModel, ...policyRules]);
+    const f = (async (url: any) => page(String(url).includes("recall") ? `${NEG}, the company said.` : `ACME ${QUOTE}, the company said.`)) as typeof fetch;
+    const dd = { ...fixtureDeps(db, broker, mail, smtp, m, now), fetchImpl: f };
+    await tickFast(dd);
+    const ev = (id: string, src: string, url: string, ageMs: number) => ({ kind: src === "sec:edgar" ? "sec" : "news", externalId: id, sourceId: src, distributor: "alpaca", url, title: id === "neg" ? "ACME announces product recall" : "ACME raises annual guidance", symbols: ["ACME"], text: `ACME ${id} story.`, publishedAt: new Date(t.getTime() - ageMs), raw: {} } as any);
+    await storeEvents(db, d.env, [ev("neg", "sec:edgar", "https://www.sec.gov/Archives/edgar/data/1234567/000123456726000001/recall-ex99.htm", 3600_000),
+      ev("pos", "alpaca:benzinga", "https://www.benzinga.com/news/26/12/pos/acme-guidance", 8 * 3600_000)], "t");
+    await tickNews(dd);
+    const rows = await db.query<any>("select e.external_id, d.reason_code, d.adjusted_score from decisions d join events e on e.id=d.event_id where e.external_id in ('neg','pos') order by e.external_id");
+    expect(rows.map((r) => r.reason_code)).toEqual(["direction_negative", "score_below_75"]);
+    expect(Number(rows[1].adjusted_score)).toBe(65);
+    expect(broker.ord.length).toBe(0);
+  });
   it("a press release relayed by an aggregator is judged by its origin under an appended wire rule; the stored row is untouched", async () => {
     await tickFast(d);
     const v1 = (await db.query<any>("select id from policies where env=$1 order by version", [d.env]))[0];

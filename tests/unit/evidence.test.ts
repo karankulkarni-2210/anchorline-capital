@@ -28,6 +28,12 @@ describe("original-document verification (injected faults)", () => {
     const viaCanonical = await resolveOriginal(REL, "FIZZ", "National Beverage Corp", "ua", serve({ [REL]: { body: html(BODY, `<link rel="canonical" href="${cat}">`) } }));
     expect(viaCanonical.status).toBe("generic_link");
   });
+  it("checker #3: a one-letter ticker read as an ordinary word does not name the issuer", async () => {
+    const page = html("A new plant opens today. A spokesperson said output will rise.");
+    expect((await resolveOriginal(REL, "A", "Agilent Technologies, Inc. Common Stock", "ua", serve({ [REL]: { body: page } }))).status).toBe("content_mismatch");
+    const named = html("Agilent Technologies (NYSE: A) raised its full-year guidance.");
+    expect((await resolveOriginal(REL, "A", "Agilent Technologies, Inc. Common Stock", "ua", serve({ [REL]: { body: named } }))).status).toBe("verified_release");
+  });
   it("fault 5: a document that does not name the issuer is CONTENT MISMATCH", async () => {
     const d = await resolveOriginal(REL, "BOX", "Box, Inc. Class A Common Stock", "ua", serve({ [REL]: { body: html(BODY) } }));
     expect(d.status).toBe("content_mismatch");
@@ -56,6 +62,7 @@ describe("passage-grounded routing (injected faults)", () => {
   it("fault 2: an altered quotation is vetoed", () => expect(newsRoute({ ...ok, quote: "raised its fiscal 2027 revenue guidance to $1.35 billion" }, "FIZZ", P).route).toBe("veto"));
   it("fault 3: million instead of billion is vetoed", () => expect(newsRoute({ ...ok, quote: "guidance to $1.30 million from $1.20 million" }, "FIZZ", P).route).toBe("veto"));
   it("fault 4: dropping a negation is vetoed", () => expect(newsRoute({ ...ok, quote: "The company does expect margin pressure" }, "FIZZ", P).route).toBe("veto"));
+  it("checker #2: a two-character quote is not evidence", () => expect(newsRoute({ ...ok, quote: "up" }, "FIZZ", P).route).toBe("veto"));
   it("fault 5b: wrong issuer and an invented passage ID are rejected", () => {
     expect(newsRoute({ ...ok, issuerId: "FIZ" }, "FIZZ", P).route).toBe("skip");
     expect(newsRoute({ ...ok, passageIds: ["P099"] }, "FIZZ", P).reason).toBe("passage_not_in_document");

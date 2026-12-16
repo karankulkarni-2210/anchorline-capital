@@ -75,7 +75,7 @@ export async function processEvents(c: EntryCtx) {
   const pending = await db.query<any>(`select * from (
       (select e.* from events e where e.env=$1 and not exists (select 1 from decisions d where d.event_id=e.id) order by e.published_at desc limit $2)
       union (select e.* from events e where e.env=$1 and not exists (select 1 from decisions d where d.event_id=e.id) order by e.first_seen_at asc, e.id asc limit $2)) p
-    order by p.published_at desc`, [env, PASS_LIMIT / 2]);
+    order by p.published_at desc`, [env, PASS_LIMIT / 2]).then((rows) => fairOrder(rows.map((ev) => ({ ev }))).map((x) => x.ev));
   const eligible: { ev: any; symbol: string; asset: any; ageH: number }[] = [];
   let modelCalls = 0;
   const wallStart = Date.now();
@@ -105,19 +105,20 @@ export async function processEvents(c: EntryCtx) {
   }
   // Model phase: slots alternate longest-waiting and newest, so no eligible story waits indefinitely.
   for (const { ev, symbol, asset, ageH } of fairOrder(eligible)) {
-    if (modelCalls >= c.maxEvents || Date.now() - wallStart > 80_000) { bump("awaiting_model_budget"); continue; }
-    modelCalls++;
+    // Worst case after the last start: fetch 15 s + model 4 x 30 s + bars/quote, so the pass ends inside the 240 s lease.
+    if (modelCalls >= c.maxEvents || Date.now() - wallStart > 50_000) { bump("awaiting_model_budget"); continue; }
     // Evidence first: the original document is retrieved and verified before the model reads anything. Discovery text
     // (the aggregator summary) is never shown to the model as evidence.
     const doc = await (c.resolve ?? resolveOriginal)(ev.url, symbol, asset.name ?? null, c.secUa, c.fetchImpl);
     const docRow = await one<{ id: number }>(db, `insert into evidence_documents(env, event_id, status, reason, discovery_url, final_url, canonical_url, publisher, title, content_hash, passages, version, corr)
       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) returning id`, [env, ev.id, doc.status, doc.reason, doc.discoveryUrl, doc.finalUrl, doc.canonicalUrl, doc.publisher, doc.title, doc.contentHash, JSON.stringify(doc.passages), EVIDENCE_VERSION, ev.corr]);
     const verified = doc.status.startsWith("verified");
-    await db.query("update events set link_status=$2, link_checked_at=now() where id=$1", [ev.id, verified ? "ok" : "failed"]);
+    if (!verified) await db.query("update events set link_status='failed', link_checked_at=now() where id=$1", [ev.id]);
     const evid = { documentId: docRow!.id, status: doc.status, reason: doc.reason, url: doc.finalUrl ?? doc.discoveryUrl };
     if (!verified) { bump("evidence_unverified"); await decide(db, env, ev, symbol, "skip", `evidence_${doc.status}`, { operands: { evidence: evid } }); continue; }
     let res;
     try {
+      modelCalls++;
       res = await callModel(c.model, "news", PROMPT_VERSION.news, NEWS_SYSTEM, { eventId: String(ev.id), publishedAt: ev.published_at, permittedIssuers: [{ id: symbol, name: asset.name }], passages: doc.passages.map(({ id, text }) => ({ id, text })) }, NEWS_JSON_SCHEMA, NewsOut);
       await resolveIncident(db, env, "model_unavailable");
     } catch (e) {
@@ -138,6 +139,8 @@ export async function processEvents(c: EntryCtx) {
       bump(r.reason.startsWith("model:") ? "model_skip" : r.reason.startsWith("direction_") ? "not_positive" : r.reason === "quote_not_in_source" ? "ungrounded" : "not_material");
       await decide(db, env, ev, symbol, r.route, r.reason, m); continue;
     }
+    // Corroboration (score.ts) counts only stories that passed every evidence check: verified, grounded, positive, material.
+    await db.query("update events set link_status='ok', link_checked_at=now() where id=$1", [ev.id]);
     const material = r.material;
     const link = { finalUrl: doc.finalUrl };
     // Liquidity: median dollar volume of the prior 20 completed sessions.

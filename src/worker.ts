@@ -141,7 +141,7 @@ export async function tickNews(d: Deps, maxEvents = 4) {
   const sessions = await loadSessions(db);
   const s = sessions.find((x) => x.session_date >= cfg.PILOT_START_ET && x.session_date <= cfg.PILOT_END_ET && now >= new Date(x.open_utc.getTime() - SOURCE_REFRESH_LEAD_MIN * MIN) && now < entryCutoff(x));
   if (!s) return { idle: "outside source window" };
-  if (!(await lease(db, "news", d.owner, 180))) return { busy: true }; // > 80 s decision budget + one model call
+  if (!(await lease(db, "news", d.owner, 240))) return { busy: true }; // 35 s checks + 50 s model starts + one worst-case call (15 s fetch, 120 s model)
   const corr = corrId();
   const out: Record<string, unknown> = {};
   try {

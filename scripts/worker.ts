@@ -56,7 +56,7 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) process.once(sig, () => {
 const restart = (name: string) => (ms: number) => { say(`${name} WATCHDOG: tick running ${Math.round(ms / 1000)} s; restarting worker`); process.exit(3); };
 await Promise.all([
   every(60_000, job("fast", () => tickFast(d)), fail("fast"), stop.signal, { maxRunMs: 240_000, onStuck: restart("fast") }),
-  every(60_000, job("news", () => tickNews(d)), fail("news"), stop.signal, { maxRunMs: 240_000, onStuck: restart("news") }),
+  every(60_000, job("news", () => tickNews(d)), fail("news"), stop.signal, { maxRunMs: 270_000, onStuck: restart("news") }),
 ]);
 await pg.end();
 say("stopped");
