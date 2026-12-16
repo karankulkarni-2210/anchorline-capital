@@ -1,0 +1,11 @@
+# Only the web app ships to Vercel. Worker secrets, evidence artifacts and logs never leave this machine.
+.env
+.env.*
+!.env.example
+artifacts/
+logs/
+test-results/
+playwright-report/
+*.log
+*.pdf
+.db-pending.json

@@ -117,3 +117,10 @@ Live dashboard served from the read-only role at 05:52 ET: equity $100,000.00, r
 - Checks: tsc clean; vitest 10 files, 52 passed (adds cache test; it caught an in-flight sharing bug, fixed); Playwright 34 passed.
   The range-button aria-label fix landed after the Playwright run and was checked in the accessibility tree only.
 - Worker log: one CONNECT_TIMEOUT / CONNECTION_CLOSED to the database at 06:02–06:06 ET (local network), recovered next tick.
+
+## Hosted deployment (16 Dec 2026, ~11:05 ET, student direction)
+- Dashboard: https://anchorline-capital-pi.vercel.app/review (assessor view, read-only). Vercel production, web app only; the worker still runs on the student's Mac.
+- Vercel holds only READONLY_DATABASE_URL (anchorline_web role via the Supabase IPv4 pooler aws-2-us-east-1, transaction mode), SESSION_SECRET, PUBLIC_APP_URL, PILOT_START_ET, PILOT_END_ET. No broker, model or Gmail secret. `.vercelignore` keeps `.env*`, artifacts and logs off the upload.
+- Checks: /review, /review/family, /review/owner, /api/health all 200 (0.8–1.2 s cold); health `freshness: fresh`, snapshot 241; page bodies scanned for DB URLs, pooler host, Gmail address and key patterns: none; `Cache-Control: private, no-store`, `X-Frame-Options: DENY`; clean-browser nav desk → family with no console errors.
+- Supabase: schema_migrations has 001–004, matching db/migrations; nothing new to apply.
+- UI suite rerun on the replay build after the range-button label change: 34/34. Unit: 52/52.
