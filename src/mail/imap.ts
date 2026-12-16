@@ -13,6 +13,8 @@ export function imapSource(c: MailCreds): MailSource {
   return {
     async poll(sinceUid, uidValidity, since) {
       const client = new ImapFlow({ host: c.host, port: c.port, secure: true, auth: { user: c.user, pass: c.pass }, logger: false, tls: { rejectUnauthorized: true }, socketTimeout: 60000 });
+      // ImapFlow also emits socket timeouts as an "error" event; unhandled, that kills the worker. The awaited call still rejects.
+      client.on("error", () => {});
       await client.connect();
       try {
         const box = await client.mailboxOpen("INBOX", { readOnly: true });

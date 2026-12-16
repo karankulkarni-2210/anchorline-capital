@@ -19,6 +19,8 @@ export function smtpSender(c: MailCreds): Sender {
 export function sentChecker(c: MailCreds): SentChecker {
   return async (messageId) => {
     const client = new ImapFlow({ host: c.host, port: c.port, secure: true, auth: { user: c.user, pass: c.pass }, logger: false });
+    // ImapFlow also emits socket timeouts as an "error" event; unhandled, that kills the worker. The awaited call still rejects.
+    client.on("error", () => {});
     await client.connect();
     try {
       await client.mailboxOpen("[Gmail]/Sent Mail", { readOnly: true });
