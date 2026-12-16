@@ -9,6 +9,6 @@ export function webDb(): Db | null {
   const url = process.env.READONLY_DATABASE_URL;
   if (!url) return null;
   // The fixture replay socket serves one connection at a time.
-  g.__alWebDb ??= connect(url, { max: process.env.DATA_ENV === "replay" ? 1 : process.env.VERCEL ? 2 : 4 } /* role limit is 5; each Vercel instance holds its own pool */).db;
+  g.__alWebDb ??= connect(url, { max: process.env.DATA_ENV === "replay" ? 1 : process.env.VERCEL ? 2 : 4 } /* role limit is 10 (raised 16 Dec: the pooler held all 5); each Vercel instance holds its own pool */).db;
   return g.__alWebDb;
 }
