@@ -281,7 +281,7 @@ function ReportHealth({ last, next }: { last: any; next: any }) {
     <div className="subhead"><h3>Report health</h3>{last && <span className={`chip ${!last.accepted_at ? "warn" : late ? "warn" : "ok"}`}>{!last.accepted_at ? (last.send_status ?? "not sent") : late ? "Last one late" : "On time"}</span>}</div>
     {last ? <p className="label" style={{ margin: "0 0 4px" }}>Session {last.session_date}: due {last.due_at ? et(last.due_at) : "unknown"}, {last.accepted_at ? `accepted by Gmail SMTP ${et(last.accepted_at)}` : `not yet accepted (${last.send_status ?? "not queued"})`} · {last.attempts ?? 0} attempt(s).</p>
       : <p className="label" style={{ margin: "0 0 4px" }}>No report sent yet.</p>}
-    <p className="label" style={{ margin: "0 0 12px" }}>{next ? `Next report: session ${next.session_date}, scheduled ${et(next.send_at)} (${ist(next.send_at)} IST), 45 min before the open; watchdog alarm at open −20 min.` : "No further pilot session needs a report."}</p>
+    <p className="label" style={{ margin: "0 0 12px" }}>{next ? `Next report: session ${next.session_date}, scheduled ${et(next.send_at)} (${ist(next.send_at)}), 45 min before the open; watchdog alarm at open −20 min.` : "No further pilot session needs a report."}</p>
   </>);
 }
 
