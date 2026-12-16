@@ -247,6 +247,30 @@ describe("execution", () => {
     expect(inc.some((k) => k.startsWith("orphan_fill:"))).toBe(true);
     expect((await db.query("select orphan from fills where execution_id='ex-orphan'"))[0].orphan).toBe(true);
   });
+  it("fault: a spread over 35 bps or a stale quote vetoes the entry; no order", async () => {
+    broker.quotes.set("ACME", { bp: 99.5, ap: 100.5 }); // ~100 bps
+    addNews(); await tickFast(d); await tickNews(d);
+    expect(broker.ord.length).toBe(0);
+    expect((await db.query<any>("select reason_code from decisions where symbol='ACME'"))[0].reason_code).toBe("spread_over_35bps");
+    broker.quotes.set("ACME", { bp: 100, ap: 100.02 });
+    const live = broker.latestQuote.bind(broker);
+    broker.latestQuote = async (s: string) => ({ ...(await live(s))!, t: new Date(t.getTime() - 120_000).toISOString() });
+    addNews("n2"); broker.news_[broker.news_.length - 1].headline = "ACME second guidance update raises outlook again"; await tickNews(d);
+    expect(broker.ord.length).toBe(0);
+    expect((await db.query<any>("select reason_code from decisions where reason_code='stale_quote'")).length).toBe(1);
+  });
+  it("fault: a rejected sell opens a critical incident, keeps the position, freezes entries and is retried with a new id", async () => {
+    addNews(); await tickFast(d); await tickNews(d);
+    const o = broker.ord[0]; broker.fill(o.id, Number(o.qty), 100); await tickFast(d);
+    broker.quotes.set("ACME", { bp: 97.5, ap: 97.6 }); t = new Date(t.getTime() + 60000); broker.postMode = "reject";
+    await tickFast(d);
+    const inc = await db.query<any>("select severity, freezes_entries from incidents where key like 'sell_rejected:%' and resolved_at is null");
+    expect(inc.length).toBe(1); expect(inc[0].severity).toBe("critical"); expect(inc[0].freezes_entries).toBe(true);
+    expect(broker.pos.get("ACME")?.qty).toBeGreaterThan(0);
+    broker.postMode = "ok"; t = new Date(t.getTime() + 60000); await tickFast(d);
+    const sells = (await db.query<any>("select client_order_id, status from orders where side='sell' order by id"));
+    expect(sells.length).toBe(2); expect(sells[0].status).toBe("rejected"); expect(sells[1].client_order_id).not.toBe(sells[0].client_order_id);
+  });
   it("partial fill then canceled residual keeps the position; stop-loss exit sells only held qty", async () => {
     addNews(); await tickFast(d); await tickNews(d);
     const o = broker.ord[0]; broker.fill(o.id, 20, 100); await broker.cancelOrder(o.id);

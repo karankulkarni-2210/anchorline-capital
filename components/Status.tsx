@@ -21,6 +21,13 @@ export function Status({ freshness, warnings, frozen = [], asOfUtc }: { freshnes
   );
 }
 
-export function Unavailable({ what }: { what: string }) {
-  return <section className="banner warn" role="status"><h2>{what} unavailable</h2><p>The read-only database connection is not configured or not reachable. No values are shown rather than wrong ones.</p></section>;
+export function Unavailable({ what, reason }: { what: string; reason?: string }) {
+  return <section className="banner warn" role="status"><h2>{what} temporarily unavailable</h2>
+    <p>{reason ? `The read-only database did not answer (${reason}) after three attempts.` : "The read-only database connection is not configured."} No values are shown rather than wrong ones. Trading, exits and reports run in the separate worker and are not affected.</p>
+    <p><a href="">Reload this page</a> — it usually recovers within seconds.</p></section>;
+}
+/** A view served from this server's last good copy because the database did not answer. */
+export function Degraded({ d }: { d?: { reason: string; lastGoodUtc: string } }) {
+  if (!d) return null;
+  return <section className="banner warn" role="status"><h2>Showing the last good copy</h2><p>The read-only database did not answer just now ({d.reason}). Values below were loaded at {et(d.lastGoodUtc)} and are not current. <a href="">Reload</a> to try again.</p></section>;
 }

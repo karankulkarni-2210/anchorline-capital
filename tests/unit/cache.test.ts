@@ -18,3 +18,18 @@ describe("view cache", () => {
     expect(await cached("k2", async () => ++n)).toBe(2);
   });
 });
+
+describe("database outage on the dashboard (16 Dec CONNECT_TIMEOUT, digest 872251051)", () => {
+  it("a failed load serves the last good copy marked degraded with its time, and is not cached", async () => {
+    let t = 0, down = false; const now = () => t;
+    const load = async () => { if (down) throw Object.assign(new Error("write CONNECT_TIMEOUT"), { code: "CONNECT_TIMEOUT" }); return { equity: "100000" }; };
+    expect(await cached("k3", load, now)).toEqual({ equity: "100000" });
+    t = 200_000; down = true;
+    const v: any = await cached("k3", load, now);
+    expect(v.equity).toBe("100000"); expect(v.degraded.reason).toBe("CONNECT_TIMEOUT"); expect(v.degraded.lastGoodUtc).toBe(new Date(0).toISOString());
+    down = false; expect((await cached("k3", load, now) as any).degraded).toBeUndefined(); // recovers on the next request
+  });
+  it("with no last good copy the error surfaces to the page, which renders an unavailable state", async () => {
+    await expect(cached("k4", async () => { throw Object.assign(new Error("x"), { code: "CONNECT_TIMEOUT" }); })).rejects.toThrow();
+  });
+});

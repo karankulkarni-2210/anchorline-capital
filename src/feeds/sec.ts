@@ -4,10 +4,17 @@ import { sleep } from "../util.ts";
 
 // SEC asks for <= 10 requests/second with a descriptive User-Agent; we stay far below with a shared gap.
 let last = 0;
-async function secGet(url: string, ua: string, fetchImpl: typeof fetch): Promise<Response> {
+/** One retry after 2 s on a timeout, 429 or 5xx: single slow EDGAR responses opened and closed an incident every ~30 min on 16 Dec. */
+export async function secGet(url: string, ua: string, fetchImpl: typeof fetch, attempt = 0): Promise<Response> {
   const wait = last + 250 - Date.now(); if (wait > 0) await sleep(wait); last = Date.now();
-  const r = await fetchImpl(url, { headers: { "user-agent": ua, accept: "*/*" }, redirect: "error", signal: AbortSignal.timeout(12000) });
-  if (!r.ok) throw new Error(`SEC ${r.status} ${url}`);
+  let r: Response;
+  try { r = await fetchImpl(url, { headers: { "user-agent": ua, accept: "*/*" }, redirect: "error", signal: AbortSignal.timeout(12000) }); }
+  catch (e: any) {
+    if (attempt === 0 && /Timeout|Abort/i.test(e?.name ?? "")) { await sleep(2000); return secGet(url, ua, fetchImpl, 1); }
+    throw new Error(`SEC EDGAR did not respond within 12 s${attempt ? " (retried once)" : ""}: ${url}`);
+  }
+  if ((r.status === 429 || r.status >= 500) && attempt === 0) { await sleep(2000); return secGet(url, ua, fetchImpl, 1); }
+  if (!r.ok) throw new Error(`SEC ${r.status}${attempt ? " (retried once)" : ""} ${url}`);
   return r;
 }
 

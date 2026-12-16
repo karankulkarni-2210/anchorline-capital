@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Shell } from "./Shell.tsx";
-import { Status, Unavailable } from "./Status.tsx";
+import { Status, Unavailable, Degraded } from "./Status.tsx";
 import { EquityChart } from "./EquityChart.tsx";
 import { TradeLedger, type LedgerRow } from "./TradeLedger.tsx";
 import { EvidenceDrawer } from "./EvidenceDrawer.tsx";
@@ -39,7 +39,8 @@ function Kpi({ label, value, sub, cls = "" }: { label: string; value: string; su
 export async function DeskPage({ base, audience, trade, q }: Aud & { trade: number | null; q: string }) {
   const db = webDb();
   if (!db) return <Shell active="desk" base={base} audience={audience} asOfUtc={null} sessionET={null}><Unavailable what="Investment desk" /></Shell>;
-  const v = await deskView(db);
+  const v = await deskView(db).catch((e: any) => ({ failed: String(e?.code ?? e?.message ?? "error").slice(0, 60) }) as any);
+  if (v.failed) return <Shell active="desk" base={base} audience={audience} asOfUtc={null} sessionET={null}><Unavailable what="Investment desk" reason={v.failed} /></Shell>;
   const d = v.data, c = d.core;
   const todayCost = d.costs[0];
   const rows: LedgerRow[] = d.ledger.map((r: any) => ({
@@ -50,7 +51,7 @@ export async function DeskPage({ base, audience, trade, q }: Aud & { trade: numb
   const cap = c.policy.maxWeightBps / 100;
   return (
     <Shell active="desk" base={base} audience={audience} asOfUtc={v.asOfUtc} sessionET={v.sessionET}>
-      <Status freshness={v.freshness} warnings={v.warnings} frozen={d.health.frozen} asOfUtc={v.asOfUtc} />
+      <Degraded d={v.degraded} /><Status freshness={v.freshness} warnings={v.warnings} frozen={d.health.frozen} asOfUtc={v.asOfUtc} />
       <Head kicker={asOf(v.asOfUtc)} title="Investment desk" sub="The trading desk's view: every trade, its catalyst and its fills."
         chips={[`Rule version #${c.policyId ?? "none"}`, `Cap ${cap.toFixed(2)}% per stock`, `Exit within ${c.policy.maxHoldingSessions} sessions`, ...(c.policy.entriesPaused ? ["Entries paused by rule"] : [])]} />
       <div className="kpis">
@@ -168,10 +169,12 @@ function Reports({ r }: { r: any[] }) {
 export async function FamilyPage({ base, audience }: Aud) {
   const db = webDb();
   if (!db) return <Shell active="family" base={base} audience={audience} asOfUtc={null} sessionET={null}><Unavailable what="Your share" /></Shell>;
-  const v = await familyView(db), s = v.data.share;
+  const v = await familyView(db).catch((e: any) => ({ failed: String(e?.code ?? e?.message ?? "error").slice(0, 60) }) as any);
+  if (v.failed) return <Shell active="family" base={base} audience={audience} asOfUtc={null} sessionET={null}><Unavailable what="Your share" reason={v.failed} /></Shell>;
+  const s = v.data.share;
   return (
     <Shell active="family" base={base} audience={audience} asOfUtc={v.asOfUtc} sessionET={v.sessionET}>
-      <Status freshness={v.freshness} warnings={v.warnings} asOfUtc={v.asOfUtc} />
+      <Degraded d={v.degraded} /><Status freshness={v.freshness} warnings={v.warnings} asOfUtc={v.asOfUtc} />
       <Head kicker={asOf(v.asOfUtc)} title="Your share" sub="A client family's view: one representative family of 14." />
       {s.illustrative && <section className="banner info" role="note"><h2>Illustrative allocation</h2><p>No family weight is configured, so this shows an equal 1/14 slice of the actual portfolio totals. It illustrates the arithmetic. It does not state your actual ownership.</p></section>}
       <div className="kpis">
@@ -243,10 +246,12 @@ function Drivers({ core, share }: { core: any; share: any }) {
 export async function OwnerPage({ base, audience }: Aud) {
   const db = webDb();
   if (!db) return <Shell active="owner" base={base} audience={audience} asOfUtc={null} sessionET={null}><Unavailable what="Portfolio overview" /></Shell>;
-  const v = await ownerView(db), c = v.data.core, m = v.data.mainContributor;
+  const v = await ownerView(db).catch((e: any) => ({ failed: String(e?.code ?? e?.message ?? "error").slice(0, 60) }) as any);
+  if (v.failed) return <Shell active="owner" base={base} audience={audience} asOfUtc={null} sessionET={null}><Unavailable what="Portfolio overview" reason={v.failed} /></Shell>;
+  const c = v.data.core, m = v.data.mainContributor;
   return (
     <Shell active="owner" base={base} audience={audience} asOfUtc={v.asOfUtc} sessionET={v.sessionET}>
-      <Status freshness={v.freshness} warnings={v.warnings} asOfUtc={v.asOfUtc} />
+      <Degraded d={v.degraded} /><Status freshness={v.freshness} warnings={v.warnings} asOfUtc={v.asOfUtc} />
       <Head kicker={asOf(v.asOfUtc)} title="Portfolio overview" sub="The owner's view: same snapshot as the investment desk." />
       <p className="lede">{ownerSummary(c)}</p>
       <div className="kpis">

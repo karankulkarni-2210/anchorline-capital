@@ -9,5 +9,5 @@ export async function GET() {
   if (!s || s.role !== "family") return json({ error: "unauthorized" }, 401);
   const db = webDb();
   if (!db) return json({ error: "database not configured" }, 503);
-  return json(await familyView(db));
+  try { return json(await familyView(db)); } catch (e: any) { return json({ error: "database unavailable", code: String(e?.code ?? "error").slice(0, 40), retry: true }, 503); }
 }
