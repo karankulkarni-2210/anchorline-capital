@@ -9,9 +9,10 @@ import { randomBytes } from "node:crypto";
 import postgres from "postgres";
 import { parseEnv, renderEnv } from "./setup-env-lib.ts";
 import { scramVerifier } from "./scram.ts";
+import { WORKER_ENV } from "./env.ts";
 
 const REF = "dvuapgmmynrjfvxfmyox";
-const PENDING = new URL("../.db-pending.json", import.meta.url), ENV = new URL("../.env", import.meta.url), TEMPLATE = new URL("../.env.example", import.meta.url);
+const PENDING = new URL("../.db-pending.json", import.meta.url), ENV = WORKER_ENV, TEMPLATE = new URL("../.env.example", import.meta.url);
 const ROLES = { worker: "anchorline_worker", web: "anchorline_web" } as const;
 const mode = process.argv[2];
 

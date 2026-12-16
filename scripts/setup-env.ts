@@ -5,8 +5,9 @@ import { randomBytes } from "node:crypto";
 import { Writable } from "node:stream";
 import * as readline from "node:readline/promises";
 import { parseEnv, renderEnv, checks, normalize, mask } from "./setup-env-lib.ts";
+import { WORKER_ENV as ENV } from "./env.ts";
 
-const ENV = new URL("../.env", import.meta.url), TEMPLATE = new URL("../.env.example", import.meta.url);
+const TEMPLATE = new URL("../.env.example", import.meta.url);
 // Template defaults first (SMTP/IMAP hosts, squad address, feed), then whatever .env already holds.
 const vals = new Map([...parseEnv(readFileSync(TEMPLATE, "utf8")), ...[...parseEnv(existsSync(ENV) ? readFileSync(ENV, "utf8") : "")].filter(([, v]) => v)]);
 
