@@ -11,7 +11,7 @@ npm run worker
 - It calls `caffeinate -is` for as long as it runs. **Keep the Mac plugged in with the lid open**: closing the lid still sleeps it.
 - Ctrl-C finishes the current tick and then stops. Restarting is safe: leases and once-only job keys stop duplicate effects, a missed report is labelled late, and a missed session raises an incident instead of being backfilled.
 
-## Switches (in `.env`, set with `npm run setup:env -- --set KEY=value`)
+## Switches (in `.env.worker`, set with `npm run setup:env -- --set KEY=value`)
 | Key | Effect |
 |---|---|
 | `APP_MODE=paper` | The worker may connect to providers. Without it the worker refuses to start. |
@@ -30,3 +30,8 @@ Restart the worker after changing a switch.
 - **Worker stopped:** run `npm run worker` again.
 - **Mac slept:** the heartbeat goes stale and entries freeze until a fresh reconcile. Exits resume on the next tick.
 - **Never** place, cancel or edit orders in the Alpaca dashboard during the window: the system treats them as orphan fills and records them.
+
+## Dashboard (local, read-only)
+
+`npm run web:build` builds and serves http://127.0.0.1:3100/review. The web process gets only the read-only database URL,
+session secret, public URL and pilot dates (scripts/web.ts); broker, model and Gmail secrets stay in the worker.

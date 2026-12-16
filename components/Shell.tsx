@@ -9,7 +9,7 @@ export function Shell({ active, base, asOfUtc, sessionET, audience, children }: 
       <header className="hdr">
         <div className="wrap hdr-in">
           <Link className="mark" href={base || "/"} aria-label="Anchorline Capital home">
-            <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M11 2v15M5 12a6 6 0 0 0 12 0M8 6h6" fill="none" stroke="#102737" strokeWidth="2" strokeLinecap="round" /></svg>
+            <span className="logo" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 22 22"><path d="M11 2v15M5 12a6 6 0 0 0 12 0M8 6h6" fill="none" stroke="#1A1007" strokeWidth="2.2" strokeLinecap="round" /></svg></span>
             Anchorline Capital
           </Link>
           <span className="pill">Paper portfolio</span>

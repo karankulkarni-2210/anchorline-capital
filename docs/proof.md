@@ -90,3 +90,13 @@ Redacted output: `artifacts/preflight-2026-12-15.txt`.
 
 ## Test-expectation corrections (code was not changed to force a pass)
 - **Integration "late report" case:** the test originally expected a backfilled report for an already-closed session. The spec forbids backfill. The code records `report_missed:<date>` instead, and the expectation was corrected.
+
+## Dashboard redesign (16 Dec 2026, student direction)
+
+The student replaced the spec/design.md light "porcelain" direction with a warm dark theme (charcoal surfaces, amber accent) and asked for
+a cursor-tracking equity chart and boxed tables. Changes: app/tokens.css, components/EquityPlot.tsx (client: hover/touch/arrow-key
+tracking, monotone curve that never overshoots observed values, dashed connectors where no observations exist), boxed tables, item rows
+for exits and exceptions, a progress bar for verified closes (context only, never a quota).
+Checks: tsc clean; vitest 9 files, 50 tests passed (adds tests/unit/monotone.test.ts); Playwright 34 passed at all 7 sizes, 4 routes,
+200% zoom, keyboard, axe. Screenshots in artifacts/screens/ inspected at 1440 and 390. Hover tracking checked by hand in the browser.
+Live dashboard served from the read-only role at 05:52 ET: equity $100,000.00, rule version #1, no exceptions.

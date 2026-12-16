@@ -1,7 +1,7 @@
 import { tinyUsd, usd } from "../src/web/format.ts";
 
 export function CostTable({ days }: { days: { date: string; lines: any[]; knownSubtotal: string; unknownItems: string[]; complete: boolean }[] }) {
-  if (!days.length) return <p className="muted">No operating costs recorded yet. The worker writes a daily ledger by US Eastern date once it runs.</p>;
+  if (!days.length) return <p className="empty">No operating costs recorded yet. The worker writes a daily ledger by US Eastern date once it runs.</p>;
   return (
     <div>
       <p className="label">Operating costs are kept separate from paper returns. Unknown items are flagged, never priced at zero.</p>
