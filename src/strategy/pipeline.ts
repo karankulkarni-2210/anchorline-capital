@@ -50,7 +50,14 @@ export async function processEvents(c: EntryCtx) {
   const { db, env } = c;
   const funnel: Record<string, number> = {};
   const bump = (k: string) => (funnel[k] = (funnel[k] ?? 0) + 1);
-  const pending = await db.query<any>(`select e.* from events e where e.env=$1 and not exists (select 1 from decisions d where d.event_id=e.id) order by e.published_at asc limit $2`, [env, c.maxEvents * 4]);
+  // Stale events are recorded as skips in one statement, so they never crowd fresh ones out of the bounded pass.
+  const staleCut = new Date(c.now.getTime() - MAX_AGE_H * 3600_000);
+  const stale = await db.query<any>(`insert into decisions(env, event_id, symbol, verdict, reason_code, operands, alternatives, corr)
+    select e.env, e.id, null, 'skip', 'stale_over_24h', '{}'::jsonb, '[]'::jsonb, e.corr from events e
+    where e.env=$1 and e.published_at < $2 and not exists (select 1 from decisions d where d.event_id=e.id)
+    on conflict (env, event_id, symbol) do nothing returning id`, [env, staleCut]);
+  if (stale.length) funnel.stale = stale.length;
+  const pending = await db.query<any>(`select e.* from events e where e.env=$1 and not exists (select 1 from decisions d where d.event_id=e.id) order by e.published_at desc limit $2`, [env, c.maxEvents * 4]);
   let modelCalls = 0;
   for (const ev of pending) {
     const ageH = (c.now.getTime() - new Date(ev.published_at).getTime()) / 3600_000;
@@ -79,7 +86,11 @@ export async function processEvents(c: EntryCtx) {
     }
     const out = res.output;
     if (!out) { bump("invalid_model_output"); await decide(db, env, ev, symbol, "skip", "invalid_model_output", { modelCallId: res.callId }); continue; }
-    const m = { modelCallId: res.callId, policyId: c.policyId };
+    // The model's reasoning is kept on the decision itself (news-derived text only), so the read-only dashboard can show
+    // AI evidence for every analysed story without reading model_calls, which also holds mail-derived policy calls.
+    const cut = (x: string | null) => (x === null ? null : String(x).slice(0, 400));
+    const ai = { verdict: out.verdict, category: out.category, direction: out.direction, material: out.materialEvent, quote: cut(out.quote), mechanism: cut(out.mechanism), invalidation: cut(out.invalidation), uncertainty: cut(out.uncertainty), reasonCode: out.reasonCode, promptVersion: PROMPT_VERSION.news };
+    const m = { modelCallId: res.callId, policyId: c.policyId, operands: { ai } };
     if (out.verdict !== "candidate" || out.issuerId !== symbol) { bump("model_skip"); await decide(db, env, ev, symbol, "skip", `model:${out.reasonCode}`.slice(0, 80), m); continue; }
     if (out.direction !== "positive") { bump("not_positive"); await decide(db, env, ev, symbol, "skip", `direction_${out.direction}`, m); continue; }
     if (!grounded(out.quote, ev.excerpt)) { bump("ungrounded"); await decide(db, env, ev, symbol, "veto", "quote_not_in_source", m); continue; }
@@ -93,13 +104,13 @@ export async function processEvents(c: EntryCtx) {
     const bars = (await c.broker.dailyBars(symbol, start, new Date(c.now.getTime() - 86400_000).toISOString().slice(0, 10))).slice(-20);
     const dvs = bars.map((b: any) => b.c * b.v).sort((a: number, b: number) => a - b);
     const medianDv = dvs.length >= 15 ? dvs[Math.floor(dvs.length / 2)] : 0;
-    if (medianDv < MIN_MEDIAN_DV) { bump("illiquid"); await decide(db, env, ev, symbol, "skip", dvs.length < 15 ? "volume_history_insufficient" : "median_dollar_volume_below_20m", { ...m, operands: { medianDv, sessions: dvs.length } }); continue; }
+    if (medianDv < MIN_MEDIAN_DV) { bump("illiquid"); await decide(db, env, ev, symbol, "skip", dvs.length < 15 ? "volume_history_insufficient" : "median_dollar_volume_below_20m", { ...m, operands: { ai, medianDv, sessions: dvs.length } }); continue; }
     const q = await c.broker.latestQuote(symbol);
     const qAge = q ? (c.now.getTime() - new Date(q.t).getTime()) / 1000 : Infinity;
     const bid = D(q?.bp ?? 0), ask = D(q?.ap ?? 0);
-    if (!q || bid.lte(0) || ask.lte(0) || ask.lt(bid) || qAge > QUOTE_MAX_AGE_S) { bump("bad_quote"); await decide(db, env, ev, symbol, "veto", qAge > QUOTE_MAX_AGE_S ? "stale_quote" : "no_two_sided_quote", { ...m, operands: { bid: bid.toString(), ask: ask.toString(), ageS: qAge } }); continue; }
+    if (!q || bid.lte(0) || ask.lte(0) || ask.lt(bid) || qAge > QUOTE_MAX_AGE_S) { bump("bad_quote"); await decide(db, env, ev, symbol, "veto", qAge > QUOTE_MAX_AGE_S ? "stale_quote" : "no_two_sided_quote", { ...m, operands: { ai, bid: bid.toString(), ask: ask.toString(), ageS: qAge } }); continue; }
     const spreadBps = ask.sub(bid).div(ask.add(bid).div(2)).mul(10000);
-    if (spreadBps.gt(MAX_SPREAD_BPS) || ask.lt(MIN_PRICE)) { bump("spread_or_price"); await decide(db, env, ev, symbol, "skip", ask.lt(MIN_PRICE) ? "price_below_5" : "spread_over_35bps", { ...m, operands: { spreadBps: spreadBps.toFixed(2), bid: bid.toString(), ask: ask.toString() } }); continue; }
+    if (spreadBps.gt(MAX_SPREAD_BPS) || ask.lt(MIN_PRICE)) { bump("spread_or_price"); await decide(db, env, ev, symbol, "skip", ask.lt(MIN_PRICE) ? "price_below_5" : "spread_over_35bps", { ...m, operands: { ai, spreadBps: spreadBps.toFixed(2), bid: bid.toString(), ask: ask.toString() } }); continue; }
     const corro = await one(db, `select 1 from events e2 where e2.env=$1 and $2 = any(e2.symbols) and e2.source_id <> $3 and e2.id <> $4 and e2.published_at > $5::timestamptz - interval '24 hours' and e2.link_status='ok'`, [env, symbol, ev.source_id, ev.id, ev.published_at]);
     const src = await one<any>(db, "select weight from sources where id=$1", [ev.source_id]);
     const s = score({ materialEvent: material, primary: ev.kind === "sec", accountableReporting: ev.kind === "news", ageHours: ageH, corroborated: !!corro, sourceWeight: src.weight });
@@ -122,7 +133,7 @@ async function reserveAndOrder(c: EntryCtx, ev: any, symbol: string, ask: any, s
     if (live.n >= c.policy.maxPositions) { await decide(t, env, ev, symbol, "veto", "max_positions", scored); return null; }
     const R = await one<any>(t, "select coalesce(sum(amount),0) r from reservations where env=$1 and status='held'", [env]);
     const sz = sizeBuy({ equity: c.account.equity, cash: c.account.cash, reservations: R.r, feeCushion: FEE_CUSHION, policyMinCash: c.policy.minCashUsd, activeCapBps: c.policy.maxWeightBps, heldQty: 0, conservativeMark: 0, outstandingBuyValue: 0, buyLimit: limit });
-    const decisionId = await decide(t, env, ev, symbol, sz.veto ? "veto" : "enter", sz.veto ?? "entered", { ...scored, operands: { ...sz.operands, evidence } });
+    const decisionId = await decide(t, env, ev, symbol, sz.veto ? "veto" : "enter", sz.veto ?? "entered", { ...scored, operands: { ...scored.operands, ...sz.operands, evidence } });
     if (sz.veto || !decisionId) return null;
     const cy = await one<{ id: number }>(t, "insert into cycles(env, symbol, decision_id, source_id, status, corr) values ($1,$2,$3,$4,'pending',$5) returning id", [env, symbol, decisionId, ev.source_id, ev.corr]);
     const res = await one<{ id: number }>(t, "insert into reservations(env, decision_id, symbol, qty, limit_price, amount, status, operands, corr) values ($1,$2,$3,$4,$5,$6,'held',$7,$8) returning id", [env, decisionId, symbol, sz.qty, limit.toString(), limit.mul(sz.qty).toString(), JSON.stringify(sz.operands), ev.corr]);

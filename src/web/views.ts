@@ -11,9 +11,9 @@ import { cached } from "./cache.ts";
 export function deskView(db: Db) { return cached("desk", () => loadDesk(db)); }
 async function loadDesk(db: Db) {
   const c = await P.core(db, ENV);
-  const [series, marks, ledger, counts, skipped, sources, policies, costs, reports, health] = await Promise.all([
-    P.equitySeries(db, ENV), P.chartMarks(db, ENV), P.ledger(db, ENV), P.closeCounts(db, ENV, PILOT_START, PILOT_END), P.skipped(db, ENV), P.sourceHistory(db, ENV), P.policyChanges(db, ENV), P.costs(db, ENV), P.reports(db, ENV), P.health(db, ENV)]);
-  return { ...c.env, data: { core: c, series, marks, ledger, counts, skipped, sources, policies, costs, reports, health } };
+  const [series, marks, ledger, counts, skipped, ai, sources, policies, costs, reports, health] = await Promise.all([
+    P.equitySeries(db, ENV), P.chartMarks(db, ENV), P.ledger(db, ENV), P.closeCounts(db, ENV, PILOT_START, PILOT_END), P.skipped(db, ENV), P.aiDecisions(db, ENV), P.sourceHistory(db, ENV), P.policyChanges(db, ENV), P.costs(db, ENV), P.reports(db, ENV), P.health(db, ENV)]);
+  return { ...c.env, data: { core: c, series, marks, ledger, counts, skipped, ai, sources, policies, costs, reports, health } };
 }
 export function ownerView(db: Db) { return cached("owner", () => loadOwner(db)); }
 async function loadOwner(db: Db) {

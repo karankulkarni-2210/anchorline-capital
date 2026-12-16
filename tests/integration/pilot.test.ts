@@ -126,11 +126,18 @@ describe("execution", () => {
     const o = broker.ord[0];
     expect(o.side).toBe("buy"); expect(o.type).toBe("limit"); expect(o.limit_price).toBe("100.13"); expect(o.qty).toBe("79");
     const dec = (await db.query("select operands, adjusted_score, shadow_score from decisions where verdict='enter'"))[0];
-    expect(dec.operands.E).toBe("100000"); expect(dec.operands.evidence.quote).toBe(QUOTE);
+    expect(dec.operands.E).toBe("100000"); expect(dec.operands.evidence.quote).toBe(QUOTE); expect(dec.operands.ai.quote).toBe(QUOTE); expect(dec.operands.ai.promptVersion).toBeTruthy();
     broker.fill(o.id, 30, 100.05); broker.fill(o.id, 49, 100.1);
     await tickFast(d);
     const cy = (await db.query("select * from cycles"))[0];
     expect(cy.status).toBe("open"); expect(Number(cy.entry_qty)).toBe(79); expect(cy.deadline_session).toBeTruthy();
+  });
+  it("a backlog of stale stories is skipped in bulk and never starves a fresh catalyst (16 Dec regression)", async () => {
+    for (let i = 0; i < 30; i++) broker.news_.push({ id: `old${i}`, headline: `Old story ${i}`, summary: "", content: "Old.", url: `https://www.benzinga.com/news/26/12/old${i}/x`, symbols: ["OLD"], source: "benzinga", created_at: new Date(t.getTime() - 30 * 3600_000 + i * 1000).toISOString() });
+    addNews(); await tickFast(d); const n = await tickNews(d);
+    expect((n as any).funnel?.stale).toBe(30);
+    expect((n as any).funnel?.ordered).toBe(1);
+    expect((await db.query("select count(*)::int c from decisions where reason_code='stale_over_24h'"))[0].c).toBe(30);
   });
   it("unknown acceptance after timeout is resolved by client_order_id, never re-POSTed", async () => {
     broker.postMode = "timeout_accepted"; addNews(); await tickFast(d); await tickNews(d);

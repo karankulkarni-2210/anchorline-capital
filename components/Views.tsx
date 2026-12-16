@@ -50,7 +50,7 @@ export async function DeskPage({ base, audience, trade, q }: Aud & { trade: numb
   return (
     <Shell active="desk" base={base} audience={audience} asOfUtc={v.asOfUtc} sessionET={v.sessionET}>
       <Status freshness={v.freshness} warnings={v.warnings} frozen={d.health.frozen} asOfUtc={v.asOfUtc} />
-      <Head kicker={asOf(v.asOfUtc)} title="Investment desk" sub="Every trade, its catalyst and its fills."
+      <Head kicker={asOf(v.asOfUtc)} title="Investment desk" sub="The trading desk's view: every trade, its catalyst and its fills."
         chips={[`Rule version #${c.policyId ?? "none"}`, `Cap ${cap.toFixed(2)}% per stock`, `Exit within ${c.policy.maxHoldingSessions} sessions`, ...(c.policy.entriesPaused ? ["Entries paused by rule"] : [])]} />
       <div className="kpis">
         <Kpi label="Equity (USD)" value={usd(c.equity)} sub={c.change === null ? "unavailable" : `${signedUsd(c.change)} (${pct(c.returnPct)}) since $100,000 start`} cls={tone(c.change)} />
@@ -73,12 +73,17 @@ export async function DeskPage({ base, audience, trade, q }: Aud & { trade: numb
             <li key={i.id} className="item" style={{ alignItems: "flex-start" }}><span className={`chip ${i.severity}`}>{i.severity}</span>
               <div className="grow"><div className="t">{i.dependency ? `${i.dependency}: ` : ""}{i.message}</div><div className="d">{i.effect}{i.last_good_at ? ` · last good ${et(i.last_good_at)}` : ""}{i.next_retry_at ? ` · next retry ${et(i.next_retry_at)}` : ""}</div></div></li>))}</ul>
             : <p className="empty">No open exceptions. Broker, data, mail and model checks are healthy.</p>}
+          <div className="subhead"><h3>System status</h3><span className={`chip ${d.health.beats.some((b: any) => b.age === null || Number(b.age) > 600) ? "warn" : "ok"}`}>{d.health.beats.length} checks</span></div>
+          <ul className="beats">{d.health.beats.map((b: any) => { const late = b.age === null || Number(b.age) > 600; return (
+            <li key={b.component}><span className={`dot ${late ? "warn" : "ok"}`} aria-hidden="true" /><span className="grow">{BEAT[b.component] ?? b.component}</span><span className="label">{b.last_ok_at ? `${late ? "late · " : ""}${ago(Number(b.age))}` : "never succeeded"}</span></li>); })}</ul>
           <div className="subhead"><h3>Verified closes</h3><span className="label">{d.counts.verified} of 20</span></div>
           <div className="bar" aria-hidden="true"><span style={{ width: `${Math.min(100, (d.counts.verified / 20) * 100)}%` }} /></div>
           <p className="label">{d.counts.verified} verified of {d.counts.closed} closed · {d.counts.fills} fills · {d.counts.completedOrders} completed orders.</p>
           <p className="label" style={{ margin: 0 }}>{d.counts.perSessionToTarget === null ? "No pilot sessions remain." : `${d.counts.perSessionToTarget.toFixed(1)} per remaining session would reach 20 across ${d.counts.remainingSessions} session(s). Context only: never a quota, never changes trading rules.`}</p>
         </aside>
       </div>
+      <Positions exposure={c.exposure} cap={cap} exits={d.health.exits} />
+      <AiDecisions a={d.ai} seen={d.skipped.eventsSeen} />
       <div className="sec"><TradeLedger rows={rows} initialQuery={q} selected={trade} pipeline={{ seen: d.skipped.eventsSeen, entered: d.skipped.entered, fills: d.counts.fills, verified: d.counts.verified, closed: d.counts.closed }} /></div>
       <section className="sec panel" aria-labelledby="detail-h">
         <PH id="detail-h" icon="layers" title="Desk detail" />
@@ -164,7 +169,7 @@ export async function FamilyPage({ base, audience }: Aud) {
   return (
     <Shell active="family" base={base} audience={audience} asOfUtc={v.asOfUtc} sessionET={v.sessionET}>
       <Status freshness={v.freshness} warnings={v.warnings} asOfUtc={v.asOfUtc} />
-      <Head kicker={asOf(v.asOfUtc)} title="Your share" sub="One representative family of 14." />
+      <Head kicker={asOf(v.asOfUtc)} title="Your share" sub="A client family's view: one representative family of 14." />
       {s.illustrative && <section className="banner info" role="note"><h2>Illustrative allocation</h2><p>No family weight is configured, so this shows an equal 1/14 slice of the actual portfolio totals. It illustrates the arithmetic. It does not state your actual ownership.</p></section>}
       <div className="kpis">
         <Kpi label="Starting value (USD)" value={usd(s.start)} sub={`${(Number(s.weight) * 100).toFixed(2)}% of $100,000`} />
@@ -239,7 +244,8 @@ export async function OwnerPage({ base, audience }: Aud) {
   return (
     <Shell active="owner" base={base} audience={audience} asOfUtc={v.asOfUtc} sessionET={v.sessionET}>
       <Status freshness={v.freshness} warnings={v.warnings} asOfUtc={v.asOfUtc} />
-      <Head kicker={asOf(v.asOfUtc)} title="Portfolio overview" sub="Same snapshot as the investment desk." />
+      <Head kicker={asOf(v.asOfUtc)} title="Portfolio overview" sub="The owner's view: same snapshot as the investment desk." />
+      <p className="lede">{ownerSummary(c)}</p>
       <div className="kpis">
         <Kpi label="Current value (USD)" value={usd(c.equity)} cls={tone(c.change)} sub={c.change === null ? "unavailable" : `${signedUsd(c.change)} (${pct(c.returnPct)}) since start`} />
         <Kpi label="Peak-to-trough drawdown" value={c.drawdownPct === null ? "unavailable" : `${c.drawdownPct}%`} />
@@ -259,5 +265,68 @@ export async function OwnerPage({ base, audience }: Aud) {
       </div>
     </Shell>
   );
+}
+const BEAT: Record<string, string> = { broker_sync: "Broker sync", mail_poll: "Mailbox check", news_feed: "News feed", sec_feed: "SEC filings", model: "AI model", reports: "Daily report", outbox: "Mail outbox", calendar: "Market calendar", worker_fast: "Worker main loop", worker_news: "Worker news loop" };
+function ago(s: number) { return s < 90 ? `${Math.round(s)} s ago` : s < 5400 ? `${Math.round(s / 60)} min ago` : `${(s / 3600).toFixed(1)} h ago`; }
+const REASON: Record<string, string> = { score_below_75: "Score below the 75 entry bar", quote_not_in_source: "Quote not found in the source", not_material_event: "Not a material event", contract_threshold_unverified: "Contract size unverified", invalid_model_output: "Model answer failed validation", entered: "Passed every check: order placed", volume_history_insufficient: "Too little trading history", median_dollar_volume_below_20m: "Too thinly traded", spread_over_35bps: "Bid-ask spread too wide", price_below_5: "Price below $5", stale_quote: "Quote too old", no_two_sided_quote: "No two-sided quote", max_positions: "Position limit reached" };
+const reason = (r: string) => REASON[r] ?? (r.startsWith("model:") ? `Model: ${r.slice(6).replace(/_/g, " ")}` : r.startsWith("direction_") ? `Direction ${r.slice(10)}, not positive` : r.startsWith("link_") ? "Original link could not be verified" : r.replace(/_/g, " "));
+
+/** What the language model concluded about each analysed story, next to the rule that decided the outcome. */
+function AiDecisions({ a, seen }: { a: any; seen: number }) {
+  return (
+    <section className="sec panel" aria-labelledby="ai-h">
+      <PH id="ai-h" icon="layers" title="AI research decisions" end={<span className="label">{seen} stories seen · {a.analysed} analysed by the model · {a.entered} entered</span>} />
+      <p className="label" style={{ margin: "0 0 12px" }}>The model only extracts and grades the evidence; fixed rules make the call. Every quote must appear word for word in the original story, and the score must reach 75.</p>
+      {a.recent.length ? <ul className="items">{a.recent.map((r: any) => (
+        <li key={r.id} className="item ai" style={{ alignItems: "flex-start" }}>
+          <span className="avatar" aria-hidden="true">{String(r.symbol ?? "—").slice(0, 4)}</span>
+          <div className="grow">
+            <div className="t"><a href={r.url} target="_blank" rel="noreferrer noopener">{r.title}</a></div>
+            <div className="d">{r.symbol} · {String(r.source_id).replace("alpaca:", "")} · published {et(r.published_at)} · decided {et(r.decided_at)}{r.ai?.promptVersion ? ` · prompt ${r.ai.promptVersion}` : ""}</div>
+            {r.ai ? <dl className="ai-dl">
+              <div><dt>Model read</dt><dd>{r.ai.category}, {r.ai.direction}, {r.ai.material ? "material" : "not material"}</dd></div>
+              {r.ai.quote && <div><dt>Evidence quoted</dt><dd>“{r.ai.quote}”</dd></div>}
+              {r.ai.mechanism && <div><dt>Why it could matter</dt><dd>{r.ai.mechanism}</dd></div>}
+              {r.ai.invalidation && <div><dt>What would prove it wrong</dt><dd>{r.ai.invalidation}</dd></div>}
+            </dl> : <p className="d" style={{ margin: "4px 0 0" }}>Analysed before reasoning was recorded on decisions; the outcome below is from the rules.</p>}
+          </div>
+          <div className="ai-out"><span className={`chip ${r.verdict === "enter" ? "ok" : r.verdict === "veto" ? "warn" : "info"}`}>{r.verdict === "enter" ? "Entered" : r.verdict === "veto" ? "Vetoed" : "Skipped"}</span>
+            <div className="label">{reason(r.reason_code)}</div>{r.adjusted_score !== null && <div className="label">Score {Number(r.adjusted_score).toFixed(0)} / 75</div>}</div>
+        </li>))}</ul>
+        : <p className="empty">No story has reached the model yet. Stories older than 24 hours, naming several companies, or outside the tradable universe are filtered out before any model call; the Skipped events tab below lists each one with its reason.</p>}
+    </section>
+  );
+}
+
+/** Open positions from the latest reconciled broker snapshot, with the sell-by session from the ledger. */
+function Positions({ exposure, cap, exits }: { exposure: any[]; cap: number; exits: any[] }) {
+  const due = new Map(exits.map((x: any) => [x.symbol, x.deadline]));
+  return (
+    <section className="sec panel" aria-labelledby="pos-h">
+      <PH id="pos-h" icon="layers" title="Open positions" end={<span className="chip">{exposure.length}</span>} />
+      {exposure.length ? <div className="scroll-x"><table className="tbl rows">
+        <thead><tr><th scope="col">Symbol</th><th scope="col" className="num">Shares</th><th scope="col" className="num">Avg entry (USD)</th><th scope="col" className="num">Latest mark (USD)</th><th scope="col" className="num">Market value (USD)</th><th scope="col" className="num">Unrealized (USD)</th><th scope="col" className="num">Weight vs cap</th><th scope="col">Sell by session</th></tr></thead>
+        <tbody>{exposure.map((p) => (
+          <tr key={p.symbol}>
+            <td data-label="Symbol"><span className="avatar" aria-hidden="true">{String(p.symbol).slice(0, 4)}</span>{p.symbol}</td>
+            <td data-label="Shares" className="num">{qty(p.qty)}</td>
+            <td data-label="Avg entry" className="num">{p.avgEntry === null ? "unavailable" : usd(p.avgEntry)}</td>
+            <td data-label="Latest mark" className="num">{p.mark === null ? "unavailable" : usd(p.mark)}</td>
+            <td data-label="Market value" className="num">{usd(p.marketValue)}</td>
+            <td data-label="Unrealized" className={`num ${tone(p.unrealized)}`}>{p.unrealized === null ? "unavailable" : `${signedUsd(p.unrealized)} ${word(p.unrealized)}`}</td>
+            <td data-label="Weight vs cap" className="num">{p.weight === null ? "unavailable" : `${weightPct(p.weight)} of ${cap.toFixed(2)}%`}</td>
+            <td data-label="Sell by session">{due.get(p.symbol) ?? "on reconcile"}</td>
+          </tr>))}</tbody>
+      </table></div> : <p className="empty">No open positions: the whole portfolio is in cash. Positions appear here from the next broker snapshot after a fill.</p>}
+    </section>
+  );
+}
+
+/** One factual sentence for Mr Anand, built only from reconciled figures. */
+function ownerSummary(c: any): string {
+  if (c.equity === null) return "The latest broker value is unavailable, so no summary is shown.";
+  const move = c.change === null ? "" : D(c.change).isZero() ? ", unchanged from the $100,000 start" : `, ${D(c.change).isNeg() ? "down" : "up"} ${usd(D(c.change).abs().toFixed(2))} (${pct(c.returnPct)}) from the $100,000 start`;
+  const n = c.exposure.length, inv = D(c.equity).gt(0) ? D(c.invested).div(c.equity).mul(100).toFixed(1) : "0.0";
+  return `The portfolio is worth ${usd(c.equity)}${move}. ${n ? `${n} position${n === 1 ? " is" : "s are"} open with ${inv}% of the money invested` : "Everything is in cash"}; ${c.closedCount} trade${c.closedCount === 1 ? " has" : "s have"} completed. Paper money at real prices, no guaranteed return.`;
 }
 export { tinyUsd, ist };

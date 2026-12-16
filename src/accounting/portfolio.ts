@@ -31,7 +31,7 @@ export async function core(db: Db, env = "pilot") {
   if (first && !D(first.equity).eq(STARTING_CASH)) warnings.push(`First observed equity ${first.equity} differs from the $100,000 starting cash; the difference is flagged, not counted as return.`);
   const positions = (snap?.positions ?? []) as any[];
   const equity = snap ? D(snap.equity) : null;
-  const exposure = positions.map((p) => ({ symbol: p.symbol, qty: String(p.qty), marketValue: String(p.market_value), weight: equity && equity.gt(0) ? D(p.market_value).div(equity).toFixed(6) : null, unrealized: num(p.unrealized_pl) }));
+  const exposure = positions.map((p) => ({ symbol: p.symbol, qty: String(p.qty), marketValue: String(p.market_value), weight: equity && equity.gt(0) ? D(p.market_value).div(equity).toFixed(6) : null, unrealized: num(p.unrealized_pl), avgEntry: num(p.avg_entry_price), mark: num(p.current_price) }));
   const largest = exposure.slice().sort((a, b) => Number(b.marketValue) - Number(a.marketValue))[0] ?? null;
   const unrealized = positions.reduce((s, p) => s.add(p.unrealized_pl ?? 0), D(0));
   const start = D(STARTING_CASH);
@@ -111,6 +111,17 @@ export async function skipped(db: Db, env = "pilot") {
     one<any>(db, "select count(*)::int n from decisions where env=$1 and verdict = 'enter'", [env]),
   ]);
   return { counts, recent, eventsSeen: events.n, entered: entered.n };
+}
+
+/** Stories that reached the language model, newest first, with the model's recorded reasoning and the rule outcome. */
+export async function aiDecisions(db: Db, env = "pilot") {
+  const [recent, stats] = await Promise.all([
+    db.query<any>(`select d.id, d.symbol, d.verdict, d.reason_code, d.adjusted_score, d.decided_at, d.operands->'ai' ai, e.title, e.url, e.source_id, e.published_at
+      from decisions d join events e on e.id=d.event_id where d.env=$1 and d.model_call_id is not null order by d.decided_at desc limit 8`, [env]),
+    one<any>(db, `select count(*) filter (where model_call_id is not null)::int analysed, count(*) filter (where verdict='enter')::int entered,
+      count(*) filter (where model_call_id is not null and decided_at > now() - interval '24 hours')::int analysed24 from decisions where env=$1`, [env]),
+  ]);
+  return { recent, ...stats };
 }
 
 export async function sourceHistory(db: Db, env = "pilot") {

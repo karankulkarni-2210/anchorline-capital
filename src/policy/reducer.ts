@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+/** Issuer press-release wires, identified by the article's own host (origin), not by the aggregator that relays it. */
+export const WIRE_SOURCES = ["wire:prnewswire", "wire:globenewswire", "wire:businesswire"] as const;
+
 // Hard invariants live in the schema bounds: any combination of valid fields is itself valid.
 export const PolicyParams = z.object({
   maxWeightBps: z.number().int().min(100).max(1000),          // never above the committee's 10%
@@ -9,7 +12,7 @@ export const PolicyParams = z.object({
   excludedSymbols: z.array(z.string().regex(/^[A-Z.]{1,6}$/)).max(200),
   excludedSectors: z.array(z.string().min(2).max(60)).max(50),
   maxHoldingSessions: z.number().int().min(1).max(3),          // never longer than three trading days
-  allowedSources: z.array(z.enum(["sec:edgar", "alpaca:benzinga"])).min(0),
+  allowedSources: z.array(z.enum(["sec:edgar", "alpaca:benzinga", ...WIRE_SOURCES])).min(0),
 }).strict();
 export type PolicyParams = z.infer<typeof PolicyParams>;
 
