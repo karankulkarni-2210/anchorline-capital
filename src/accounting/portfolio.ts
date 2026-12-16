@@ -131,7 +131,7 @@ export async function pipelineHealth(db: Db, env = "pilot") {
     db.query<any>(`select ${EVENT_STATE_SQL} state, count(*)::int n, min(e.first_seen_at) oldest_seen from events e left join decisions d on d.event_id=e.id and d.env=e.env where e.env=$1 group by 1 order by 2 desc`, [env]),
     one<any>(db, "select count(*)::int events, count(*) filter (where published_at > now()-interval '24 hours')::int fresh from events where env=$1", [env]),
     one<any>(db, `select s.session_date::text session_date, s.open_utc, s.open_utc - interval '45 minutes' send_at from sessions s
-      where s.close_utc > now() and not exists (select 1 from outbox o where o.env=$1 and o.dedupe_key='report:'||s.session_date::text and o.status='accepted') order by s.session_date limit 1`, [env]),
+      where s.close_utc > now() and not exists (select 1 from reports r join outbox o on o.report_id=r.id where r.env=$1 and r.session_date=s.session_date and o.status='accepted') order by s.session_date limit 1`, [env]),
     db.query<any>("select reason_code, count(*)::int n from decisions where env=$1 and reason_code like 'invalid_model_output%' group by 1 order by 2 desc", [env]),
   ]);
   return { states, events: totals.events, fresh: totals.fresh, residual: totals.events - states.reduce((a: number, r: any) => a + r.n, 0), nextReport: next, modelInvalid: invalid };
