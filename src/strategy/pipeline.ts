@@ -161,7 +161,7 @@ export async function processEvents(c: EntryCtx) {
     const scored = { ...m, base: s.base, weight: src.weight, adjusted: s.adjusted.toString(), shadow: s.shadow.toString(), shadowVerdict: s.shadowVerdict };
     if (s.verdict !== "enter") { bump("score_below_75"); await decide(db, env, ev, symbol, "skip", "score_below_75", scored); continue; }
     if (c.gate.length) { bump("gate_closed"); await decide(db, env, ev, symbol, "veto", `entries_blocked:${c.gate[0]}`.slice(0, 80), scored); continue; }
-    const placed = await reserveAndOrder(c, ev, symbol, ask, scored, { quote: r.evidence.map((p) => p.text).join(" "), passageIds: out.passageIds, documentId: evid.documentId, evidenceStatus: doc.status, mechanism: out.mechanism, invalidation: out.invalidation, category: out.category, spreadBps: spreadBps.toFixed(2), medianDv, link: link.finalUrl });
+    const placed = await reserveAndOrder(c, ev, symbol, ask, scored, { quote: r.evidence.map((p) => p.text).join(" "), passageIds: out.passageIds, passages: evidence.passages, documentId: evid.documentId, evidenceStatus: doc.status, status: doc.status, url: evid.url, mechanism: out.mechanism, invalidation: out.invalidation, category: out.category, spreadBps: spreadBps.toFixed(2), medianDv, link: link.finalUrl });
     bump(placed ? "ordered" : "sizing_veto");
   }
   return funnel;

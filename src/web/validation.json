@@ -1,0 +1,170 @@
+{
+ "e2e": {
+  "model": "gemini-3.8-flash",
+  "finishedUtc": "2026-12-16T18:36:08.333Z",
+  "passed": 30,
+  "total": 30,
+  "stages": [
+   {
+    "n": 1,
+    "name": "isolated database migrated",
+    "pass": true
+   },
+   {
+    "n": 2,
+    "name": "exchange calendar synced",
+    "pass": true
+   },
+   {
+    "n": 3,
+    "name": "broker reconciled to a snapshot",
+    "pass": true
+   },
+   {
+    "n": 4,
+    "name": "base policy v1 recorded",
+    "pass": true
+   },
+   {
+    "n": 5,
+    "name": "authenticated rule mail stored",
+    "pass": true
+   },
+   {
+    "n": 6,
+    "name": "6% cap applied with parent policy id",
+    "pass": true
+   },
+   {
+    "n": 7,
+    "name": "pre-open report sent to the squad address (fake SMTP)",
+    "pass": true
+   },
+   {
+    "n": 8,
+    "name": "outbox records report accepted",
+    "pass": true
+   },
+   {
+    "n": 9,
+    "name": "news ingested and stored once",
+    "pass": true
+   },
+   {
+    "n": 10,
+    "name": "original document retrieved before the model",
+    "pass": true
+   },
+   {
+    "n": 11,
+    "name": "document split into hashed passages; navigation removed",
+    "pass": true
+   },
+   {
+    "n": 12,
+    "name": "model called once with a valid structured answer",
+    "pass": true
+   },
+   {
+    "n": 13,
+    "name": "model cited passage IDs that exist",
+    "pass": true
+   },
+   {
+    "n": 14,
+    "name": "shown evidence is the document's own text containing the fact",
+    "pass": true
+   },
+   {
+    "n": 15,
+    "name": "liquidity check passed with operands",
+    "pass": true
+   },
+   {
+    "n": 16,
+    "name": "quote fresh and spread within 35 bps",
+    "pass": true
+   },
+   {
+    "n": 17,
+    "name": "score at or above 75 recorded with shadow",
+    "pass": true
+   },
+   {
+    "n": 18,
+    "name": "sized under the authenticated 6% cap",
+    "pass": true
+   },
+   {
+    "n": 19,
+    "name": "cash reserved before dispatch",
+    "pass": true
+   },
+   {
+    "n": 20,
+    "name": "one paper limit order with a client order id",
+    "pass": true
+   },
+   {
+    "n": 21,
+    "name": "funnel reported the order",
+    "pass": true
+   },
+   {
+    "n": 22,
+    "name": "buy fill ingested once",
+    "pass": true
+   },
+   {
+    "n": 23,
+    "name": "cycle opened with a 3-session deadline",
+    "pass": true
+   },
+   {
+    "n": 24,
+    "name": "exposure within the active cap after fill",
+    "pass": true
+   },
+   {
+    "n": 25,
+    "name": "exit rule fired (take-profit) and a sell was submitted",
+    "pass": true
+   },
+   {
+    "n": 26,
+    "name": "cycle closed flat with realized P&L",
+    "pass": true
+   },
+   {
+    "n": 27,
+    "name": "source weight updated exactly once from the close",
+    "pass": true
+   },
+   {
+    "n": 28,
+    "name": "every step audited with a correlation id",
+    "pass": true
+   },
+   {
+    "n": 29,
+    "name": "no unresolved critical incident at the end",
+    "pass": true
+   },
+   {
+    "n": 30,
+    "name": "isolation: no row written under the pilot env",
+    "pass": true
+   }
+  ],
+  "artifact": "artifacts/e2e/stages-gemini-3.8-flash-2026-12-16T18-35-55-995Z.json"
+ },
+ "golden": {
+  "model": "gemini-3.8-flash",
+  "finishedUtc": "2026-12-16T17:34:13.251Z",
+  "core": 30,
+  "coreCorrect": 30,
+  "adversarial": 4,
+  "adversarialCorrect": 4,
+  "unsafe": 0
+ }
+}

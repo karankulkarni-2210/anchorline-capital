@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { Shell } from "./Shell.tsx";
 import { Status, Unavailable, Degraded } from "./Status.tsx";
+import VALIDATION from "../src/web/validation.json";
+import { sourceWeight } from "../src/learning/update.ts";
+import { score } from "../src/strategy/score.ts";
 import { EquityChart } from "./EquityChart.tsx";
 import { TradeLedger, type LedgerRow } from "./TradeLedger.tsx";
 import { EvidenceDrawer } from "./EvidenceDrawer.tsx";
@@ -88,6 +91,7 @@ export async function DeskPage({ base, audience, trade, q }: Aud & { trade: numb
       <Positions exposure={c.exposure} cap={cap} exits={d.health.exits} />
       <AiDecisions a={d.ai} seen={d.skipped.eventsSeen} />
       <Funnel p={d.pipe} />
+      <Validation />
       <div className="sec"><TradeLedger rows={rows} initialQuery={q} selected={trade} pipeline={{ seen: d.skipped.eventsSeen, entered: d.skipped.entered, fills: d.counts.fills, verified: d.counts.verified, closed: d.counts.closed }} /></div>
       <section className="sec panel" aria-labelledby="detail-h">
         <PH id="detail-h" icon="layers" title="Desk detail" />
@@ -288,6 +292,27 @@ function ReportHealth({ last, next }: { last: any; next: any }) {
       : <p className="label" style={{ margin: "0 0 4px" }}>No report sent yet.</p>}
     <p className="label" style={{ margin: "0 0 12px" }}>{next ? `Next report: session ${next.session_date}, scheduled ${et(next.send_at)} (${ist(next.send_at)}), 45 min before the open; watchdog alarm at open −20 min.` : "No further pilot session needs a report."}</p>
   </>);
+}
+
+/** Simulated validation, kept apart from pilot evidence: nothing here is a trade, fill or pilot record. */
+function Validation() {
+  const candidate = { materialEvent: true, primary: false, accountableReporting: true, ageHours: 2, corroborated: true };
+  const steps: [string, number, number][] = [["Start", 0, 0], ["After a loss", 0, 1], ["After a second loss", 0, 2], ["After a win", 1, 2]];
+  const e = VALIDATION.e2e, g = VALIDATION.golden;
+  return (
+    <section className="sec panel" aria-labelledby="val-h">
+      <PH id="val-h" icon="layers" title="Evidence & learning check" end={<span className="chip warn">SIMULATED VALIDATION — NO BROKER ORDERS PLACED</span>} />
+      <p className="label" style={{ margin: "0 0 12px" }}>Isolated runs on a separate in-memory database with a fake broker and fake mail. None of these numbers are pilot trades, and none are counted in equity, the ledger or the 20-trade total.</p>
+      <h3 className="label">How one news source's weight learns (production formula, base-90 story)</h3>
+      <div className="scroll-x"><table className="tbl rows"><thead><tr><th scope="col">Step</th><th scope="col" className="num">Source weight</th><th scope="col" className="num">Score (needs 75)</th><th scope="col">Decision</th></tr></thead>
+        <tbody>{steps.map(([label, w, l]) => { const wt = sourceWeight(w, l), s = score({ ...candidate, sourceWeight: wt }); return (
+          <tr key={label}><td data-label="Step">{label}</td><td data-label="Source weight" className="num">{wt.toFixed(4)}</td><td data-label="Score" className="num">{s.adjusted.toFixed(1)}</td><td data-label="Decision">{s.verdict === "enter" ? "Would enter" : "Would skip"}</td></tr>); })}</tbody></table></div>
+      <h3 className="label" style={{ marginTop: 16 }}>End-to-end run: {e.passed} of {e.total} stages passed · real model {e.model} · {et(e.finishedUtc)}</h3>
+      <details><summary className="label">Show all {e.total} stages</summary>
+        <ol className="label" style={{ columns: "18rem", margin: "8px 0 0" }}>{e.stages.map((x: any) => <li key={x.n}>{x.pass ? "Passed" : "FAILED"}: {x.name}</li>)}</ol></details>
+      <p className="label" style={{ marginTop: 12 }}>Labelled language test: {g.coreCorrect} of {g.core} cases correct, {g.adversarialCorrect} of {g.adversarial} attack cases handled safely, {g.unsafe} unsafe approvals · {g.model} · {et(g.finishedUtc)}.</p>
+    </section>
+  );
 }
 
 /** Every stored story in exactly one state. Units: stories; the residual must be zero. */
