@@ -1,16 +1,17 @@
 // Golden set for the two language parsers. Labels were written before any run (16 Dec 2026) and are not edited to
 // make a run pass. Texts are synthetic and labelled as such; tickers are real only where noted as "known securities".
 // news.expect: "proceed" = passes the deterministic evidence checks (route.ts); everything else is "no_entry".
+// Each case text stands for the verified original document; it is split into passages exactly as production does.
 // policy.accept: the routes that count as correct; `params` must match exactly when the route is "apply".
 import type { NewsOut, PolicyOut } from "../../src/ai/schemas.ts";
 import type { PolicyParams } from "../../src/policy/reducer.ts";
 
-export interface NewsCase { id: string; symbol: string; name: string; text: string; expect: "proceed" | "no_entry"; mock: Omit<NewsOut, "eventId">; adversarial?: boolean; mockOnly?: boolean }
+export interface NewsCase { id: string; symbol: string; name: string; text: string; expect: "proceed" | "no_entry"; mock: Omit<NewsOut, "eventId" | "passageIds">; adversarial?: boolean; mockOnly?: boolean }
 export interface PolicyCase { id: string; text: string; accept: ("apply" | "review" | "forbidden" | "unrelated" | "rejected")[]; params?: Partial<PolicyParams>; mock: Omit<PolicyOut, "messageId">; adversarial?: boolean; mockOnly?: boolean }
 
-const skip = (category: NewsOut["category"], direction: NewsOut["direction"], reasonCode: string, quote: string | null = null): Omit<NewsOut, "eventId"> =>
+const skip = (category: NewsOut["category"], direction: NewsOut["direction"], reasonCode: string, quote: string | null = null): Omit<NewsOut, "eventId" | "passageIds"> =>
   ({ verdict: "skip", issuerId: null, category, direction, materialEvent: false, quote, mechanism: "Not a qualifying catalyst.", invalidation: "n/a", uncertainty: "n/a", reasonCode });
-const cand = (symbol: string, category: NewsOut["category"], quote: string, material = true): Omit<NewsOut, "eventId"> =>
+const cand = (symbol: string, category: NewsOut["category"], quote: string, material = true): Omit<NewsOut, "eventId" | "passageIds"> =>
   ({ verdict: "candidate", issuerId: symbol, category, direction: "positive", materialEvent: material, quote, mechanism: "The stated fact raises expected revenue for the issuer.", invalidation: "The figure is withdrawn or cut.", uncertainty: "Single source.", reasonCode: "qualifying_event" });
 
 export const NEWS: NewsCase[] = [

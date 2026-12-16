@@ -95,7 +95,8 @@ export function fakeModel(rules: { match: RegExp; out: (input: any) => any }[], 
   return async ({ input }) => {
     calls.n++;
     const i = JSON.parse(input);
-    const r = rules.find((x) => x.match.test(i.text));
+    const text = i.text ?? (i.passages ?? []).map((p: any) => p.text).join(" ");
+    const r = rules.find((x) => x.match.test(text));
     if (!r) throw Object.assign(new Error("no rule"), { status: 400 });
     return { text: JSON.stringify(r.out(i)), usage: { promptTokenCount: 1000, candidatesTokenCount: 500 } };
   };

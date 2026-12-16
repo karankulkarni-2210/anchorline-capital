@@ -2,7 +2,8 @@ import type { Db } from "../db/index.ts";
 import { one } from "../db/index.ts";
 import type { Alpaca } from "../broker/paper.ts";
 import type { RawEvent } from "../feeds/alpaca.ts";
-import { canonicalUrl, verifyLink, type LinkCheck } from "../feeds/verify.ts";
+import { canonicalUrl } from "../feeds/verify.ts";
+import { resolveOriginal, EVIDENCE_VERSION } from "../feeds/evidence.ts";
 import { callModel, ModelUnavailable, type ModelCtx } from "../ai/gemini.ts";
 import { originOf } from "../feeds/alpaca.ts";
 import { newsRoute } from "./route.ts";
@@ -18,6 +19,15 @@ import type { PolicyParams } from "../policy/reducer.ts";
 export const UNIVERSE_VERSION = "universe-v1";
 /** Events examined per pass: cheap checks only; model calls stay capped by maxEvents. */
 export const PASS_LIMIT = 120;
+/** Alternate oldest-first-seen and newest-published, deterministic. */
+export function fairOrder<T extends { ev: any }>(xs: T[]): T[] {
+  const old = [...xs].sort((a, b) => +new Date(a.ev.first_seen_at) - +new Date(b.ev.first_seen_at) || a.ev.id - b.ev.id);
+  const out: T[] = [], seen = new Set<T>();
+  for (let i = 0, j = xs.length - 1; out.length < xs.length; i++, j--) {
+    for (const x of [old[i], xs[xs.length - 1 - j]]) if (x && !seen.has(x)) { seen.add(x); out.push(x); }
+  }
+  return out;
+}
 export const MAX_AGE_H = 24, MAX_SPREAD_BPS = 35, MIN_MEDIAN_DV = 20_000_000, MIN_PRICE = 5, QUOTE_MAX_AGE_S = 30, FEE_CUSHION = 1, LIMIT_BUFFER = "0.001";
 const NOT_COMMON = /\b(ETF|ETN|Fund|Trust|Warrant|Warrants|Units?|Rights?|Notes?|Preferred|Depositary|SPAC|Acquisition Corp)\b/i;
 
@@ -39,7 +49,7 @@ export interface EntryCtx {
   db: Db; env: string; broker: Alpaca; model: ModelCtx; now: Date; secUa: string; corr: string;
   policy: PolicyParams; policyId: number; account: { equity: string; cash: string };
   gate: string[];                    // reasons entries are blocked right now (empty = open)
-  maxEvents: number; fetchImpl?: typeof fetch; verify?: typeof verifyLink;
+  maxEvents: number; fetchImpl?: typeof fetch; resolve?: typeof resolveOriginal;
 }
 
 async function decide(db: Db, env: string, ev: any, symbol: string | null, verdict: "enter" | "skip" | "veto", reason: string, extra: Record<string, unknown> = {}) {
@@ -61,12 +71,17 @@ export async function processEvents(c: EntryCtx) {
     where e.env=$1 and e.published_at < $2 and not exists (select 1 from decisions d where d.event_id=e.id)
     on conflict (env, event_id, symbol) do nothing returning id`, [env, staleCut]);
   if (stale.length) funnel.stale = stale.length;
-  const pending = await db.query<any>(`select e.* from events e where e.env=$1 and not exists (select 1 from decisions d where d.event_id=e.id) order by e.published_at desc limit $2`, [env, PASS_LIMIT]);
+  // Fair intake: half the pass reads the newest stories, half the longest-waiting (16 Dec: newest-first starved old ones).
+  const pending = await db.query<any>(`select * from (
+      (select e.* from events e where e.env=$1 and not exists (select 1 from decisions d where d.event_id=e.id) order by e.published_at desc limit $2)
+      union (select e.* from events e where e.env=$1 and not exists (select 1 from decisions d where d.event_id=e.id) order by e.first_seen_at asc, e.id asc limit $2)) p
+    order by p.published_at desc`, [env, PASS_LIMIT / 2]);
+  const eligible: { ev: any; symbol: string; asset: any; ageH: number }[] = [];
   let modelCalls = 0;
   const wallStart = Date.now();
   for (const ev of pending) {
     // Keep each pass inside its 180 s lease: after 45 s no new model calls (cheap rejections continue), after 80 s stop.
-    if (Date.now() - wallStart > 80_000) { bump("pass_time_budget"); break; }
+    if (Date.now() - wallStart > 35_000) { bump("pass_time_budget"); break; } // cheap checks; the model phase below has its own budget
     // Origin is derived from the article URL at decision time, so events stored before origin tracking (16 Dec, before
     // 11:25 ET) are judged by their real publisher. The stored event row is never rewritten.
     if (ev.kind === "news") { const origin = originOf(ev.url, String(ev.source_id).replace(/^alpaca:/, "")); if (origin !== ev.source_id) { ev.source_id = origin; await db.query("insert into sources(id, label, kind) values ($1,$1,'reporting') on conflict do nothing", [origin]); } }
@@ -86,11 +101,24 @@ export async function processEvents(c: EntryCtx) {
     if (!asset || !asset.tradable || asset.status !== "active" || asset.class !== "us_equity" || /OTC/i.test(asset.exchange) || NOT_COMMON.test(asset.name ?? "")) { bump("not_universe"); await decide(db, env, ev, symbol, "skip", "outside_universe", { operands: { universe: UNIVERSE_VERSION, exchange: asset?.exchange, name: asset?.name } }); continue; }
     // Bounded model spend per pass. Model-eligible events wait undecided (newest first next pass) while cheap
     // deterministic rejections keep being decided, so one pass never stalls the queue (16 Dec: 390 events waited).
-    if (modelCalls >= c.maxEvents || Date.now() - wallStart > 45_000) { bump("awaiting_model_budget"); continue; }
+    eligible.push({ ev, symbol, asset, ageH });
+  }
+  // Model phase: slots alternate longest-waiting and newest, so no eligible story waits indefinitely.
+  for (const { ev, symbol, asset, ageH } of fairOrder(eligible)) {
+    if (modelCalls >= c.maxEvents || Date.now() - wallStart > 80_000) { bump("awaiting_model_budget"); continue; }
     modelCalls++;
+    // Evidence first: the original document is retrieved and verified before the model reads anything. Discovery text
+    // (the aggregator summary) is never shown to the model as evidence.
+    const doc = await (c.resolve ?? resolveOriginal)(ev.url, symbol, asset.name ?? null, c.secUa, c.fetchImpl);
+    const docRow = await one<{ id: number }>(db, `insert into evidence_documents(env, event_id, status, reason, discovery_url, final_url, canonical_url, publisher, title, content_hash, passages, version, corr)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) returning id`, [env, ev.id, doc.status, doc.reason, doc.discoveryUrl, doc.finalUrl, doc.canonicalUrl, doc.publisher, doc.title, doc.contentHash, JSON.stringify(doc.passages), EVIDENCE_VERSION, ev.corr]);
+    const verified = doc.status.startsWith("verified");
+    await db.query("update events set link_status=$2, link_checked_at=now() where id=$1", [ev.id, verified ? "ok" : "failed"]);
+    const evid = { documentId: docRow!.id, status: doc.status, reason: doc.reason, url: doc.finalUrl ?? doc.discoveryUrl };
+    if (!verified) { bump("evidence_unverified"); await decide(db, env, ev, symbol, "skip", `evidence_${doc.status}`, { operands: { evidence: evid } }); continue; }
     let res;
     try {
-      res = await callModel(c.model, "news", PROMPT_VERSION.news, NEWS_SYSTEM, { eventId: String(ev.id), publishedAt: ev.published_at, permittedIssuers: [{ id: symbol, name: asset.name }], text: ev.excerpt }, NEWS_JSON_SCHEMA, NewsOut);
+      res = await callModel(c.model, "news", PROMPT_VERSION.news, NEWS_SYSTEM, { eventId: String(ev.id), publishedAt: ev.published_at, permittedIssuers: [{ id: symbol, name: asset.name }], passages: doc.passages.map(({ id, text }) => ({ id, text })) }, NEWS_JSON_SCHEMA, NewsOut);
       await resolveIncident(db, env, "model_unavailable");
     } catch (e) {
       if (e instanceof ModelUnavailable) { await openIncident(db, env, { key: "model_unavailable", severity: "warn", dependency: "gemini", message: e.message, effect: "Unverified news skipped; no new entries from news; exits and reports continue", nextRetryAt: new Date(Date.now() + 120000) }); bump("model_unavailable"); break; }
@@ -102,35 +130,35 @@ export async function processEvents(c: EntryCtx) {
     // AI evidence for every analysed story without reading model_calls, which also holds mail-derived policy calls.
     const cut = (x: string | null) => (x === null ? null : String(x).slice(0, 400));
     const ai = { verdict: out.verdict, category: out.category, direction: out.direction, material: out.materialEvent, quote: cut(out.quote), mechanism: cut(out.mechanism), invalidation: cut(out.invalidation), uncertainty: cut(out.uncertainty), reasonCode: out.reasonCode, promptVersion: PROMPT_VERSION.news, model: c.model.model ?? null };
-    const m = { modelCallId: res.callId, policyId: c.policyId, operands: { ai } };
-    const r = newsRoute(out, symbol, ev.excerpt);
+    const r = newsRoute(out, symbol, doc.passages);
+    // Shown evidence is cut from the verified document by passage ID; the model's own words stay under `ai`.
+    const evidence = { ...evid, passageIds: out.passageIds, passages: r.evidence.map(({ id, text, start }) => ({ id, text, start })) };
+    const m = { modelCallId: res.callId, policyId: c.policyId, operands: { ai, evidence } };
     if (r.route !== "proceed") {
       bump(r.reason.startsWith("model:") ? "model_skip" : r.reason.startsWith("direction_") ? "not_positive" : r.reason === "quote_not_in_source" ? "ungrounded" : "not_material");
       await decide(db, env, ev, symbol, r.route, r.reason, m); continue;
     }
     const material = r.material;
-    const link: LinkCheck = await (c.verify ?? verifyLink)(ev.url, out.quote!, c.secUa, c.fetchImpl);
-    await db.query("update events set link_status=$2, link_checked_at=now() where id=$1", [ev.id, link.ok ? "ok" : "failed"]);
-    if (!link.ok) { bump("link_unverified"); await decide(db, env, ev, symbol, "skip", `link_${link.reason}`, m); continue; }
+    const link = { finalUrl: doc.finalUrl };
     // Liquidity: median dollar volume of the prior 20 completed sessions.
     const start = new Date(c.now.getTime() - 40 * 86400_000).toISOString().slice(0, 10);
     const bars = (await c.broker.dailyBars(symbol, start, new Date(c.now.getTime() - 86400_000).toISOString().slice(0, 10))).slice(-20);
     const dvs = bars.map((b: any) => b.c * b.v).sort((a: number, b: number) => a - b);
     const medianDv = dvs.length >= 15 ? dvs[Math.floor(dvs.length / 2)] : 0;
-    if (medianDv < MIN_MEDIAN_DV) { bump("illiquid"); await decide(db, env, ev, symbol, "skip", dvs.length < 15 ? "volume_history_insufficient" : "median_dollar_volume_below_20m", { ...m, operands: { ai, medianDv, sessions: dvs.length } }); continue; }
+    if (medianDv < MIN_MEDIAN_DV) { bump("illiquid"); await decide(db, env, ev, symbol, "skip", dvs.length < 15 ? "volume_history_insufficient" : "median_dollar_volume_below_20m", { ...m, operands: { ai, evidence, medianDv, sessions: dvs.length } }); continue; }
     const q = await c.broker.latestQuote(symbol);
     const qAge = q ? (c.now.getTime() - new Date(q.t).getTime()) / 1000 : Infinity;
     const bid = D(q?.bp ?? 0), ask = D(q?.ap ?? 0);
-    if (!q || bid.lte(0) || ask.lte(0) || ask.lt(bid) || qAge > QUOTE_MAX_AGE_S) { bump("bad_quote"); await decide(db, env, ev, symbol, "veto", qAge > QUOTE_MAX_AGE_S ? "stale_quote" : "no_two_sided_quote", { ...m, operands: { ai, bid: bid.toString(), ask: ask.toString(), ageS: qAge } }); continue; }
+    if (!q || bid.lte(0) || ask.lte(0) || ask.lt(bid) || qAge > QUOTE_MAX_AGE_S) { bump("bad_quote"); await decide(db, env, ev, symbol, "veto", qAge > QUOTE_MAX_AGE_S ? "stale_quote" : "no_two_sided_quote", { ...m, operands: { ai, evidence, bid: bid.toString(), ask: ask.toString(), ageS: qAge } }); continue; }
     const spreadBps = ask.sub(bid).div(ask.add(bid).div(2)).mul(10000);
-    if (spreadBps.gt(MAX_SPREAD_BPS) || ask.lt(MIN_PRICE)) { bump("spread_or_price"); await decide(db, env, ev, symbol, "skip", ask.lt(MIN_PRICE) ? "price_below_5" : "spread_over_35bps", { ...m, operands: { ai, spreadBps: spreadBps.toFixed(2), bid: bid.toString(), ask: ask.toString() } }); continue; }
+    if (spreadBps.gt(MAX_SPREAD_BPS) || ask.lt(MIN_PRICE)) { bump("spread_or_price"); await decide(db, env, ev, symbol, "skip", ask.lt(MIN_PRICE) ? "price_below_5" : "spread_over_35bps", { ...m, operands: { ai, evidence, spreadBps: spreadBps.toFixed(2), bid: bid.toString(), ask: ask.toString() } }); continue; }
     const corro = await one(db, `select 1 from events e2 where e2.env=$1 and $2 = any(e2.symbols) and e2.source_id <> $3 and e2.id <> $4 and e2.published_at > $5::timestamptz - interval '24 hours' and e2.link_status='ok'`, [env, symbol, ev.source_id, ev.id, ev.published_at]);
     const src = await one<any>(db, "select weight from sources where id=$1", [ev.source_id]);
     const s = score({ materialEvent: material, primary: ev.kind === "sec", accountableReporting: ev.kind === "news", ageHours: ageH, corroborated: !!corro, sourceWeight: src.weight });
     const scored = { ...m, base: s.base, weight: src.weight, adjusted: s.adjusted.toString(), shadow: s.shadow.toString(), shadowVerdict: s.shadowVerdict };
     if (s.verdict !== "enter") { bump("score_below_75"); await decide(db, env, ev, symbol, "skip", "score_below_75", scored); continue; }
     if (c.gate.length) { bump("gate_closed"); await decide(db, env, ev, symbol, "veto", `entries_blocked:${c.gate[0]}`.slice(0, 80), scored); continue; }
-    const placed = await reserveAndOrder(c, ev, symbol, ask, scored, { quote: out.quote, mechanism: out.mechanism, invalidation: out.invalidation, category: out.category, spreadBps: spreadBps.toFixed(2), medianDv, link: link.finalUrl });
+    const placed = await reserveAndOrder(c, ev, symbol, ask, scored, { quote: r.evidence.map((p) => p.text).join(" "), passageIds: out.passageIds, documentId: evid.documentId, evidenceStatus: doc.status, mechanism: out.mechanism, invalidation: out.invalidation, category: out.category, spreadBps: spreadBps.toFixed(2), medianDv, link: link.finalUrl });
     bump(placed ? "ordered" : "sizing_veto");
   }
   return funnel;

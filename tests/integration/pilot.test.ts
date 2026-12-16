@@ -14,7 +14,7 @@ const now = () => t;
 const page = (body: string) => new Response(`<html><body><article>${body}</article></body></html>`, { status: 200 });
 const fetchImpl = (async (url: any) => { if (String(url).includes("benzinga.com")) return page(`ACME ${QUOTE}, the company said.`); throw new Error("no network in fixture"); }) as typeof fetch;
 
-const newsModel = { match: /ACME/, out: (i: any) => ({ eventId: i.eventId, verdict: "candidate", issuerId: "ACME", category: "guidance", direction: "positive", materialEvent: true, quote: QUOTE, mechanism: "Higher guidance implies higher expected revenue for ACME.", invalidation: "Guidance withdrawn or cut.", uncertainty: "single source", reasonCode: "raised_guidance" }) };
+const newsModel = { match: /ACME/, out: (i: any) => ({ eventId: i.eventId, verdict: "candidate", issuerId: "ACME", category: "guidance", direction: "positive", materialEvent: true, passageIds: ["P001"], quote: QUOTE, mechanism: "Higher guidance implies higher expected revenue for ACME.", invalidation: "Guidance withdrawn or cut.", uncertainty: "single source", reasonCode: "raised_guidance" }) };
 const policyRules = [
   { match: /cap each name at 6%/, out: (i: any) => ({ messageId: i.messageId, intent: "change", operations: [{ field: "maxWeightBps", operator: "set", value: 6, unit: "percent", quote: "cap each name at 6%" }], effectiveText: null, expiryText: null, reasonCode: "cap_change" }) },
   { match: /safer/, out: (i: any) => ({ messageId: i.messageId, intent: "ambiguous", operations: [], effectiveText: null, expiryText: null, reasonCode: "vague" }) },
@@ -149,7 +149,11 @@ describe("execution", () => {
     const o = broker.ord[0];
     expect(o.side).toBe("buy"); expect(o.type).toBe("limit"); expect(o.limit_price).toBe("100.13"); expect(o.qty).toBe("79");
     const dec = (await db.query("select operands, adjusted_score, shadow_score from decisions where verdict='enter'"))[0];
-    expect(dec.operands.E).toBe("100000"); expect(dec.operands.evidence.quote).toBe(QUOTE); expect(dec.operands.ai.quote).toBe(QUOTE); expect(dec.operands.ai.promptVersion).toBeTruthy();
+    expect(dec.operands.E).toBe("100000"); expect(dec.operands.evidence.quote).toContain(QUOTE);
+    // The shown evidence is the verified document's own passage, not model text.
+    const doc = (await db.query<any>("select status, passages, content_hash from evidence_documents"))[0];
+    expect(doc.status).toBe("verified_original"); expect(doc.content_hash).toBeTruthy();
+    expect(dec.operands.evidence.quote).toBe(doc.passages[0].text); expect(dec.operands.ai.quote).toBe(QUOTE); expect(dec.operands.ai.promptVersion).toBeTruthy();
     broker.fill(o.id, 30, 100.05); broker.fill(o.id, 49, 100.1);
     await tickFast(d);
     const cy = (await db.query("select * from cycles"))[0];
@@ -161,6 +165,19 @@ describe("execution", () => {
     expect((n as any).funnel?.stale).toBe(30);
     expect((n as any).funnel?.ordered).toBe(1);
     expect((await db.query("select count(*)::int c from decisions where reason_code='stale_over_24h'"))[0].c).toBe(30);
+  });
+  it("sustained fresh arrivals never starve older eligible stories (V3 starvation regression)", async () => {
+    await tickFast(d);
+    const ev = (id: string, ageMs: number) => ({ kind: "news", externalId: id, sourceId: "alpaca:benzinga", distributor: "alpaca", url: `https://www.benzinga.com/news/26/12/${id}/story`, title: `Routine update ${id}`, symbols: [`S${id.toUpperCase()}`], text: `Routine update ${id}.`, publishedAt: new Date(t.getTime() - ageMs), raw: {} } as any);
+    await storeEvents(db, d.env, Array.from({ length: 10 }, (_, i) => ev(`old${i}`, 3 * 3600_000 + i)), "t");
+    let passes = 0;
+    for (; passes < 8; passes++) {
+      await storeEvents(db, d.env, Array.from({ length: 6 }, (_, i) => ev(`p${passes}f${i}`, i * 1000)), "t"); // 6 fresh > 4 model slots per pass
+      await tickNews(d);
+      const left = (await db.query<any>("select count(*)::int n from events e where e.external_id like 'old%' and not exists (select 1 from decisions x where x.event_id=e.id)"))[0].n;
+      if (left === 0) break;
+    }
+    expect(passes).toBeLessThan(6); // 10 old stories, 2 of 4 slots per pass reserved for the longest-waiting
   });
   it("a press release relayed by an aggregator is judged by its origin under an appended wire rule; the stored row is untouched", async () => {
     await tickFast(d);
@@ -244,9 +261,10 @@ describe("execution", () => {
   it("concurrent entries share cash without over-allocation", async () => {
     for (const s of ["AAA", "BBB", "CCC"]) { broker.quotes.set(s, { bp: 100, ap: 100.02 }); }
     const m = fakeModel([{ match: /AAA|BBB|CCC/, out: (i: any) => ({ ...newsModel.out(i), issuerId: i.permittedIssuers[0].id }) }, ...policyRules]);
-    const dd = { ...fixtureDeps(db, broker, mail, smtp, m, now), fetchImpl };
+    const own = (async (url: any) => page(`${String(url).split("/").at(-2)} ${QUOTE}, the company said.`)) as typeof fetch; // each page names its issuer
+    const dd = { ...fixtureDeps(db, broker, mail, smtp, m, now), fetchImpl: own };
     broker.acct.cash = "17001"; broker.otherValue = 82999; // E = 100k, free cash after B=5000 and F=1 is 12,000
-    for (const s of ["AAA", "BBB", "CCC"]) broker.news_.push({ id: s, headline: `${s} ${QUOTE}`, summary: "", content: `${s} ${QUOTE}.`, url: `https://www.benzinga.com/news/${s}`, symbols: [s], source: "benzinga", created_at: new Date(t.getTime() - 3600_000).toISOString() });
+    for (const s of ["AAA", "BBB", "CCC"]) broker.news_.push({ id: s, headline: `${s} ${QUOTE}`, summary: "", content: `${s} ${QUOTE}.`, url: `https://www.benzinga.com/news/26/12/${s}/story`, symbols: [s], source: "benzinga", created_at: new Date(t.getTime() - 3600_000).toISOString() });
     await tickFast(dd); await tickNews(dd);
     const reserved = (await db.query("select coalesce(sum(amount),0)::numeric s from reservations"))[0].s;
     expect(Number(reserved)).toBeLessThanOrEqual(17001 - 5000 - 1);

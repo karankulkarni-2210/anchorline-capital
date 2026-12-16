@@ -1,16 +1,22 @@
 import { grounded, type NewsOut, type PolicyOut } from "../ai/schemas.ts";
+import type { Passage } from "../feeds/evidence.ts";
 import { applyPatch, type Operation, type PolicyParams } from "../policy/reducer.ts";
 
 /** Deterministic checks applied to a news answer before any link, market or risk check. Shared by the live pipeline
  *  and the golden evaluation, so the evaluation measures the code that trades. "proceed" is not an order: link
  *  verification, liquidity, quote, score >= 75 and sizing still follow. */
-export function newsRoute(out: NewsOut, symbol: string, text: string): { route: "skip" | "veto" | "proceed"; reason: string; material: boolean } {
-  if (out.verdict !== "candidate" || out.issuerId !== symbol) return { route: "skip", reason: `model:${out.reasonCode}`.slice(0, 80), material: false };
-  if (out.direction !== "positive") return { route: "skip", reason: `direction_${out.direction}`, material: false };
-  if (!grounded(out.quote, text)) return { route: "veto", reason: "quote_not_in_source", material: false };
+export function newsRoute(out: NewsOut, symbol: string, passages: Passage[]): { route: "skip" | "veto" | "proceed"; reason: string; material: boolean; evidence: Passage[] } {
+  const none = { material: false, evidence: [] as Passage[] };
+  if (out.verdict !== "candidate" || out.issuerId !== symbol) return { route: "skip", reason: `model:${out.reasonCode}`.slice(0, 80), ...none };
+  if (out.direction !== "positive") return { route: "skip", reason: `direction_${out.direction}`, ...none };
+  // Every cited passage must exist in the verified document, and the key sentence must be inside the cited passages.
+  const cited = out.passageIds.map((id) => passages.find((p) => p.id === id));
+  if (!cited.length || cited.some((p) => !p)) return { route: "veto", reason: "passage_not_in_document", ...none };
+  const evidence = cited as Passage[];
+  if (!grounded(out.quote, evidence.map((p) => p.text).join(" "))) return { route: "veto", reason: "quote_not_in_source", ...none };
   const material = out.materialEvent && (out.category === "guidance" || out.category === "regulatory");
-  if (!material) return { route: "skip", reason: out.category === "contract" ? "contract_threshold_unverified" : "not_material_event", material };
-  return { route: "proceed", reason: "evidence_ok", material };
+  if (!material) return { route: "skip", reason: out.category === "contract" ? "contract_threshold_unverified" : "not_material_event", material, evidence };
+  return { route: "proceed", reason: "evidence_ok", material, evidence };
 }
 
 export type PolicyRoute = { route: "unrelated" | "forbidden" | "review" | "rejected" | "apply"; reason: string; next?: PolicyParams };
