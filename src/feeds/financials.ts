@@ -57,14 +57,16 @@ export function contractTerms(text: string): { usd: Decimal | null; years: Decim
   return { usd, years };
 }
 
-/** Annual contract value = value / max(1, term years). No stated term or no USD value: not verifiable, so not material. */
+/** Annual contract value = value / max(1, term years), or the total value when no term is stated. No USD value: not material. */
 export function contractMaterial(text: string, revenue: Revenue | null) {
   const t = contractTerms(text);
   if (t.reason) return { material: false, reason: t.reason, usd: t.usd, years: t.years } as const;
   if (!t.usd) return { material: false, reason: "contract_value_undisclosed", ...t } as const;
-  if (!t.years) return { material: false, reason: "contract_term_unstated", ...t } as const;
+  // Owner decision 16 Dec 2026: no stated term → compare the total value (one-off sale/order). "Multi-year" with no
+  // number still fails closed, because the text says the value spans more than one year.
+  if (!t.years && /\bmulti-?\s?year\b/i.test(text)) return { material: false, reason: "contract_term_unstated", ...t } as const;
   if (!revenue) return { material: false, reason: "annual_revenue_unavailable", ...t } as const;
-  const annual = t.usd.div(Decimal.max(1, t.years));
+  const annual = t.years ? t.usd.div(Decimal.max(1, t.years)) : t.usd;
   const share = annual.div(revenue.usd);
   return { material: share.gte(CONTRACT_MIN_SHARE), reason: share.gte(CONTRACT_MIN_SHARE) ? "contract_material" : "contract_below_5pct_revenue", ...t, annualUsd: annual, share } as const;
 }

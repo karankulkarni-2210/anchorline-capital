@@ -27,7 +27,11 @@ describe("contract materiality (spec: >= 5% of last reported annual revenue)", (
   });
   it("fails closed on missing value, term or revenue", () => {
     expect(contractMaterial("a multi-year partnership", rev("2026-12-16")).reason).toBe("contract_value_undisclosed");
-    expect(contractMaterial("a $900 million agreement", rev("2026-12-16")).reason).toBe("contract_term_unstated");
+    expect(contractMaterial("a $900 million multi-year agreement", rev("2026-12-16")).reason).toBe("contract_term_unstated");
+    // owner decision: no stated term → total value vs annual revenue (QBTS: $15M vs $24.587M = 61%)
+    expect(contractMaterial("a $900 million agreement", rev("2026-12-16")).reason).toBe("contract_material");
+    expect(contractMaterial("a $99 million agreement", rev("2026-12-16")).reason).toBe("contract_below_5pct_revenue");
+    expect(contractMaterial("agreement to purchase a D-Wave 17-qubit gate-model quantum computer for $15 million", { ...rev("2026-12-16"), usd: D(24587000) }).reason).toBe("contract_material");
     expect(contractMaterial("a $900 million two-year agreement", null).reason).toBe("annual_revenue_unavailable");
   });
   it("route: only a verified material contract proceeds", () => {

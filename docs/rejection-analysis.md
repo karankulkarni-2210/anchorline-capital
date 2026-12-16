@@ -26,6 +26,6 @@ First-failure counts (each story has exactly one decision; denominator 1,179 sto
 | Ticker | Event | Source | Earliest failed condition | Defect? |
 |---|---|---|---|---|
 | JBL | 8-K Item 2.02: FY2027 outlook raised to $50.4B revenue | SEC 0001628280-26-079456 | spread 132.95 bps on IEX (NBBO 27.6) | input coverage |
-| QBTS | 8-K: $15M gate-model system sale | SEC 0001907982-26-000196 | contract_threshold_unverified (revenue not fetched); now contract_term_unstated | defect fixed; policy limit remains |
+| QBTS | 8-K: $15M gate-model system sale | SEC 0001907982-26-000196 | contract_threshold_unverified (revenue not fetched); would now pass materiality (61%) under the owner's total-value decision; not replayed into history | defect fixed |
 Only 2 candidates had enough evidence to analyse; no profitability claim is made.
 Queries: see `docs/v4-queries.sql`.

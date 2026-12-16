@@ -27,7 +27,7 @@ w = clamp(0.65, 1.15, 2(W+3)/(W+L+6)).
 | Finding | Class | Action |
 |---|---|---|
 | Contract rule required annual revenue the pipeline never fetched → every contract skipped | CONFIRMED SOFTWARE DEFECT | Fixed: `src/feeds/financials.ts` (SEC Company Facts, 10-K/20-F/40-F, full-year, filed ≤ decision) |
-| Contract with no stated term is still rejected (`contract_term_unstated`) | LEGITIMATE POLICY LIMITATION (strict reading of "compatible period") | Owner decision; not loosened |
+| Contract with no stated term | OWNER DECISION 16 Dec 2026 | Total value compared with yearly revenue; "multi-year" with no number still fails closed |
 | Spread measured on IEX top-of-book, not the national best bid/offer; recent SIP is 403 on the free plan | INPUT COVERAGE LIMITATION | Reported; fix needs a paid data plan |
 | Grounding compared curly quotes/bullets to decoded text → false vetoes (NGVT, ABM) | CONFIRMED SOFTWARE DEFECT | Fixed (symmetric normalization); numbers still exact |
 | 30 wire releases relayed via fiscal.ai ingested 16:14–16:16 UTC before origin mapping | CONFIRMED (historical, already fixed) | No effect on eligibility: policy v1 did not allow wires |
