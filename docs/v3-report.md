@@ -63,12 +63,30 @@ The independent checker (risk-compliance-checker) found the defects below.
 - A paywall page longer than 1,500 characters is not caught by the wall check. It still has to name the issuer, and the quote must be in it.
 - The web role can read fixture rows in `evidence_documents`. They hold public text only, and the pilot views filter env='pilot'.
 
-## G. Not done from the brief (named, not hidden)
-- The 30-stage E2E with real Gemini.
-- 10,000 randomized risk scenarios (the existing property tests stand).
-- 20-fault matrix beyond the faults above.
-- 7-viewport re-shoot of the new rows.
-- The SIMULATED VALIDATION replay section.
+## G. Items completed on 16–17 Dec (resumed)
+- **30-stage isolated E2E — PASS.** `tests/e2e/stages.ts` runs one catalyst through every stage, from authenticated rule mail to learning, and checks the database evidence at each stage:
+  - rule mail, policy applied and report sent;
+  - original document verified, then passages, model call, grounding, liquidity, spread, score and sizing under the 6% cap;
+  - reservation, order, fill, cycle, take-profit exit, close, weight update, audit, and no pilot rows.
+  - Results: scripted model 30/30 (in CI). Real Gemini 30/30 with broker, mail and web pages faked (`scripts/e2e-stages.ts` → `artifacts/e2e/stages-gemini-3.8-flash-2026-12-16T18-35-55-995Z.json`).
+  - This run found a real gap: the entry decision kept the joined quote but not the passage list. Fixed.
+- **10,000 randomized risk scenarios per property — PASS** (`tests/property/risk.test.ts`, seeded):
+  - sizing never breaches the 10% or active cap, the cash reserve, or whole shares;
+  - concurrent buys sharing cash never go below the reserve;
+  - every position at or past its deadline, over cap or past the window has an exit reason;
+  - nothing non-material or under 75 enters.
+- **Fault matrix — PASS.** 22 injected faults, each covered by a named test:
+  - evidence (category link, redirect to category, canonical category, altered number, million vs billion, dropped negation, wrong issuer, invented passage, 2-character quote, one-letter ticker, soft 404, consent wall, off-allowlist redirect);
+  - model (truncation, invalid JSON, schema mismatch, rate limit, safety block, outage after billing);
+  - broker (unknown acceptance, duplicate and orphan fill, stranded reservation, wide spread, stale quote, rejected sell);
+  - mail (forged sender, quoted directive, permanent SMTP failure);
+  - runtime (two racing workers, hung tick, database CONNECT_TIMEOUT on the dashboard, SEC timeout).
+- **Simulated validation section — PASS.** The desk panel "Evidence & learning check" is labelled "SIMULATED VALIDATION — NO BROKER ORDERS PLACED". It shows the learning sequence computed from the production formula, the 30 E2E stages and the golden result. None of it counts in equity, the ledger or the trade total.
+- **Visual QA — PASS except one known item.** Hosted Playwright at 1440×900, 1280×800, 1024×768, 820×1180, 768×1024, 390×844, 320×720 and 200% zoom: 33/34.
+  - At 320 px the new label overflowed; fixed and reshot.
+  - The remaining failure is the keyboard drawer test, which needs a trade row; there is none in live data yet.
+  - The new panels were inspected by eye at 320 and 1440 (`artifacts/screens/v3-*.png`).
+- **Known limit:** GlobeNewswire (an allowed wire source) sits behind Akamai bot protection and returns HTTP 403 to every automated client. Those stories show UNAVAILABLE and never enter. Bypassing it would mean impersonating a browser, which was not done.
 
 ## H. Verdict
-Option 2: hardened and verified in tests and in a production sample. Trading outcome and learning remain pending natural production events.
+Option 2: hardened, verified in tests, in an isolated real-model run and in a production sample. Trading outcome and learning in production remain PENDING NATURAL PRODUCTION EVENT.

@@ -301,8 +301,8 @@ function Validation() {
   const e = VALIDATION.e2e, g = VALIDATION.golden;
   return (
     <section className="sec panel" aria-labelledby="val-h">
-      <PH id="val-h" icon="layers" title="Evidence & learning check" end={<span className="chip warn">SIMULATED VALIDATION — NO BROKER ORDERS PLACED</span>} />
-      <p className="label" style={{ margin: "0 0 12px" }}>Isolated runs on a separate in-memory database with a fake broker and fake mail. None of these numbers are pilot trades, and none are counted in equity, the ledger or the 20-trade total.</p>
+      <PH id="val-h" icon="layers" title="Evidence & learning check" />
+      <p className="banner warn" role="note" style={{ margin: "0 0 12px" }}><strong>SIMULATED VALIDATION — NO BROKER ORDERS PLACED.</strong> Isolated runs on a separate in-memory database with a fake broker and fake mail. None of these numbers are pilot trades, and none are counted in equity, the ledger or the 20-trade total.</p>
       <h3 className="label">How one news source's weight learns (production formula, base-90 story)</h3>
       <div className="scroll-x"><table className="tbl rows"><thead><tr><th scope="col">Step</th><th scope="col" className="num">Source weight</th><th scope="col" className="num">Score (needs 75)</th><th scope="col">Decision</th></tr></thead>
         <tbody>{steps.map(([label, w, l]) => { const wt = sourceWeight(w, l), s = score({ ...candidate, sourceWeight: wt }); return (
