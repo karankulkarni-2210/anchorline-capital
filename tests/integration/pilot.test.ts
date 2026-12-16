@@ -4,6 +4,7 @@ import { FakeBroker, FakeMail, FakeSmtp, fakeModel, fixtureDeps, rawMail } from 
 import { tickFast, tickNews, onceJob, type Deps } from "../../src/worker.ts";
 import { loadPolicy } from "../../src/mail/policy.ts";
 import { learnFromClose } from "../../src/broker/reconcile.ts";
+import { storeEvents } from "../../src/strategy/pipeline.ts";
 import type { Db } from "../../src/db/index.ts";
 
 const SQUAD = "squad_1@pg27.mesaschool.co";
@@ -51,6 +52,28 @@ describe("durable spine", () => {
     expect(smtp.sent[0].to).toBe(SQUAD);
     expect(smtp.sent[0].text).toMatch(/First report: no prior session report exists/);
     expect((await db.query("select count(*)::int n from snapshots"))[0].n).toBe(2);
+  });
+  it("report watchdog: not accepted by open-20m opens a visible incident; acceptance resolves it; one report only", async () => {
+    t = new Date("2026-12-16T13:45:00Z"); // 08:45 ET Wed: report due
+    const realSend = d.send; d.send = async () => { throw Object.assign(new Error("421 try again later"), { responseCode: 421 }); }; // transient outage
+    await tickFast(d);
+    expect((await db.query("select key from incidents where resolved_at is null and key like 'report_late%'")).length).toBe(0); // before 09:10 ET
+    t = new Date("2026-12-16T14:11:00Z"); // 09:11 ET, past open-20m
+    await tickFast(d);
+    const open = await db.query<any>("select severity from incidents where key='report_late:2026-12-16' and resolved_at is null");
+    expect(open.length).toBe(1); expect(open[0].severity).toBe("warn");
+    d.send = realSend; await db.query("update outbox set next_attempt_at=now() - interval '1 second'");
+    t = new Date("2026-12-16T14:12:00Z");
+    await tickFast(d);
+    expect((await db.query("select resolved_at from incidents where key='report_late:2026-12-16'"))[0].resolved_at).toBeTruthy();
+    expect(smtp.sent.filter((m) => /2026-12-16/.test(m.subject)).length).toBe(1);
+  });
+  it("permanent SMTP auth failure: no retries, a critical send-failed incident and a late-report incident", async () => {
+    t = new Date("2026-12-16T13:45:00Z"); smtp.mode = "fail";
+    await tickFast(d); t = new Date("2026-12-16T14:11:00Z"); await tickFast(d);
+    const keys = (await db.query<any>("select key from incidents where resolved_at is null")).map((r) => r.key);
+    expect(keys).toContain("mail_send_failed:report:2026-12-16"); expect(keys).toContain("report_late:2026-12-16");
+    expect((await db.query<any>("select attempts from outbox where dedupe_key='report:2026-12-16'"))[0].attempts).toBe(1);
   });
   it("SMTP uncertain acceptance reconciles via Sent folder; no duplicate report", async () => {
     smtp.mode = "drop_after_accept";
@@ -138,6 +161,38 @@ describe("execution", () => {
     expect((n as any).funnel?.stale).toBe(30);
     expect((n as any).funnel?.ordered).toBe(1);
     expect((await db.query("select count(*)::int c from decisions where reason_code='stale_over_24h'"))[0].c).toBe(30);
+  });
+  it("a press release relayed by an aggregator is judged by its origin under an appended wire rule; the stored row is untouched", async () => {
+    await tickFast(d);
+    const v1 = (await db.query<any>("select id from policies where env=$1 order by version", [d.env]))[0];
+    await db.query("insert into policies(env, version, parent_id, params, diff, effective_from, status, corr) values ($1, 2, $2, '{}', $3, $4, 'active', 'test')",
+      [d.env, v1.id, JSON.stringify([{ field: "allowedSources", operator: "add", value: ["wire:prnewswire"], unit: "source", quote: "test" }]), new Date(t.getTime() - 60_000).toISOString()]);
+    // Stored as it was before origin tracking (aggregator id), so only the decision-time check can recognise the wire.
+    await storeEvents(db, d.env, [{ kind: "news", externalId: "w1", sourceId: "alpaca:fiscal.ai", distributor: "alpaca", url: "https://www.prnewswire.com/news-releases/acme-guidance-1.html", title: `ACME ${QUOTE}`, symbols: ["ACME"], text: `ACME ${QUOTE}.`, publishedAt: new Date(t.getTime() - 3600_000), raw: {} } as any], "t");
+    await storeEvents(db, d.env, [{ kind: "news", externalId: "w2", sourceId: "alpaca:fiscal.ai", distributor: "alpaca", url: "https://www.prnewswire.com.evil.example/acme-2.html", title: "ACME signs supply contract with major customer", symbols: ["ACME"], text: `ACME ${QUOTE}.`, publishedAt: new Date(t.getTime() - 3000_000), raw: {} } as any], "t");
+    d = { ...d, fetchImpl: (async (url: any) => String(url).includes("prnewswire.com") ? page(`ACME ${QUOTE}, the company said.`) : fetchImpl(url)) as typeof fetch };
+    const n = await tickNews(d);
+    expect((n as any).funnel?.ordered).toBe(1);
+    expect((await db.query<any>("select source_id from cycles"))[0].source_id).toBe("wire:prnewswire");
+    expect((await db.query<any>("select source_id from events where external_id='w1'"))[0].source_id).toBe("alpaca:fiscal.ai"); // stored row untouched
+    // a lookalike host is not the wire: stays a legitimate source exclusion
+    expect((await db.query<any>("select d.reason_code from decisions d join events e on e.id=d.event_id where e.external_id='w2'"))[0].reason_code).toBe("source_not_allowed");
+  });
+  it("orders stranded as reserved by a restart: the sell is submitted, the buy expires and frees its cash (watchdog safety)", async () => {
+    await tickFast(d);
+    const cy = await db.query<any>("insert into cycles(env, symbol, status, corr) values ($1,'ACME','open','t') returning id", [d.env]);
+    const dec = await db.query<any>("insert into decisions(env, symbol, verdict, reason_code, corr) values ($1,'ACME','enter','entered','t') returning id", [d.env]);
+    const res = await db.query<any>("insert into reservations(env, decision_id, symbol, qty, limit_price, amount, status, operands, corr) values ($1,$2,'ACME',1,100,100,'held','{}','t') returning id", [d.env, dec[0].id]);
+    await db.query(`insert into orders(env, client_order_id, cycle_id, reservation_id, symbol, side, type, qty, limit_price, status, reason, corr, created_at) values
+      ($1,'al-b-stranded',$2,$3,'ACME','buy','limit',1,100,'reserved','entry','t', now() - interval '5 minutes'),
+      ($1,'al-s-stranded',$2,null,'ACME','sell','market',1,null,'reserved','deadline','t', now() - interval '5 minutes')`, [d.env, cy[0].id, res[0].id]);
+    await tickFast(d);
+    const o = Object.fromEntries((await db.query<any>("select client_order_id k, status from orders where client_order_id like '%stranded'")).map((r) => [r.k, r.status]));
+    expect(o["al-b-stranded"]).toBe("expired");
+    expect(o["al-s-stranded"]).not.toBe("reserved"); // POSTed to the (fake) broker
+    expect((await db.query<any>("select status from reservations where id=$1", [res[0].id]))[0].status).toBe("released");
+    await tickFast(d); // idempotent: nothing is submitted twice
+    expect((await broker.orders()).filter((x: any) => x.client_order_id === "al-s-stranded").length).toBe(1);
   });
   it("unknown acceptance after timeout is resolved by client_order_id, never re-POSTed", async () => {
     broker.postMode = "timeout_accepted"; addNews(); await tickFast(d); await tickNews(d);

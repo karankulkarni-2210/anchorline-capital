@@ -49,3 +49,19 @@ export async function resolveUnknown(db: Db, env: string, broker: Alpaca) {
     }
   }
 }
+
+/** Orders left 'reserved' by a crash or watchdog restart between commit and POST. A stranded sell is submitted (exits must
+ *  still go out); a stranded buy is expired and its cash released, since its limit was priced on a quote that is now old. */
+export async function recoverReserved(db: Db, env: string, broker: Alpaca, olderThanS = 60) {
+  const rows = await db.query<any>("select id, side, reservation_id from orders where env=$1 and status='reserved' and created_at < now() - make_interval(secs => $2)", [env, olderThanS]);
+  let sells = 0, buys = 0;
+  for (const o of rows) {
+    if (o.side === "sell") { await submit(db, env, broker, o.id); sells++; continue; }
+    const x = await one(db, "update orders set status='expired', updated_at=now() where env=$1 and id=$2 and status='reserved' returning id", [env, o.id]);
+    if (!x) continue;
+    await db.query("update reservations set status='released' where id=$1 and status='held'", [o.reservation_id]);
+    await audit(db, env, "dispatch", "stranded_buy_expired", "orders", o.id, { note: "reserved but never submitted (process restart); not sent on a stale quote" });
+    buys++;
+  }
+  return { sells, buys };
+}

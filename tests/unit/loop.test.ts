@@ -27,4 +27,14 @@ describe("every()", () => {
     await done;
     expect(calls).toBe(1);
   });
+
+  it("watchdog fires once for a tick that hangs past maxRunMs, and never for a normal tick", async () => {
+    const stop = new AbortController(); let fired = 0, calls = 0;
+    let release!: () => void;
+    const done = every(1, async () => { calls++; if (calls === 2) await new Promise<void>((r) => (release = r)); if (calls === 3) stop.abort(); }, () => {}, stop.signal, { maxRunMs: 30, onStuck: () => fired++ });
+    await new Promise((r) => setTimeout(r, 80));
+    expect(fired).toBe(1); // tick 1 was fast (no fire); tick 2 hung past 30 ms (one fire)
+    release(); await done;
+    expect(fired).toBe(1);
+  });
 });

@@ -12,6 +12,7 @@ import { deskView, familyView, ownerView } from "../src/web/views.ts";
 import { evidence } from "../src/accounting/portfolio.ts";
 import { ENV } from "../src/web/views.ts";
 import { D } from "../src/money.ts";
+import { STATE_LABEL } from "../src/accounting/funnel.ts";
 
 type Aud = { base: string; audience: "assessor" | "private" };
 
@@ -68,11 +69,12 @@ export async function DeskPage({ base, audience, trade, q }: Aud & { trade: numb
               <div className="grow"><div className="t">{x.symbol} · {qty(x.qty)} sh</div><div className="d">Must be flat by session {x.deadline ?? "unknown"}</div></div>
               <span className="chip warn">{x.deadline ?? "unknown"}</span><span className="go" aria-hidden="true">→</span></Link></li>))}</ul>
             : <p className="empty">No open positions, so nothing is due to sell.</p>}
-          <div className="subhead"><h3>Open exceptions</h3><span className={`chip ${d.health.incidents.length ? "warn" : "ok"}`}>{d.health.incidents.length ? d.health.incidents.length : "All clear"}</span></div>
+          <div className="subhead"><h3>Open exceptions</h3><span className={`chip ${d.health.incidents.length ? "warn" : "ok"}`}>{d.health.incidents.length ? d.health.incidents.length : "0 open"}</span></div>
           {d.health.incidents.length ? <ul className="items">{d.health.incidents.slice(0, 8).map((i: any) => (
             <li key={i.id} className="item" style={{ alignItems: "flex-start" }}><span className={`chip ${i.severity}`}>{i.severity}</span>
               <div className="grow"><div className="t">{i.dependency ? `${i.dependency}: ` : ""}{i.message}</div><div className="d">{i.effect}{i.last_good_at ? ` · last good ${et(i.last_good_at)}` : ""}{i.next_retry_at ? ` · next retry ${et(i.next_retry_at)}` : ""}</div></div></li>))}</ul>
-            : <p className="empty">No open exceptions. Broker, data, mail and model checks are healthy.</p>}
+            : <p className="empty">No incident is open right now. Current health only: missed or late reports stay listed under Report health.</p>}
+          <ReportHealth last={d.reports[0]} next={d.pipe.nextReport} />
           <div className="subhead"><h3>System status</h3><span className={`chip ${d.health.beats.some((b: any) => b.age === null || Number(b.age) > 600) ? "warn" : "ok"}`}>{d.health.beats.length} checks</span></div>
           <ul className="beats">{d.health.beats.map((b: any) => { const late = b.age === null || Number(b.age) > 600; return (
             <li key={b.component}><span className={`dot ${late ? "warn" : "ok"}`} aria-hidden="true" /><span className="grow">{BEAT[b.component] ?? b.component}</span><span className="label">{b.last_ok_at ? `${late ? "late · " : ""}${ago(Number(b.age))}` : "never succeeded"}</span></li>); })}</ul>
@@ -84,6 +86,7 @@ export async function DeskPage({ base, audience, trade, q }: Aud & { trade: numb
       </div>
       <Positions exposure={c.exposure} cap={cap} exits={d.health.exits} />
       <AiDecisions a={d.ai} seen={d.skipped.eventsSeen} />
+      <Funnel p={d.pipe} />
       <div className="sec"><TradeLedger rows={rows} initialQuery={q} selected={trade} pipeline={{ seen: d.skipped.eventsSeen, entered: d.skipped.entered, fills: d.counts.fills, verified: d.counts.verified, closed: d.counts.closed }} /></div>
       <section className="sec panel" aria-labelledby="detail-h">
         <PH id="detail-h" icon="layers" title="Desk detail" />
@@ -143,7 +146,7 @@ function Sources({ s }: { s: any }) {
   return (<div>
     <table className="tbl rows"><thead><tr><th scope="col">Source</th><th scope="col">Kind</th><th scope="col" className="num">Weight</th><th scope="col" className="num">Wins / losses / ties</th></tr></thead><tbody>{s.sources.map((r: any) => <tr key={r.id}><td data-label="Source">{r.label}</td><td data-label="Kind">{r.kind}</td><td data-label="Weight" className="num">{Number(r.weight).toFixed(4)}</td><td data-label="W/L/T" className="num">{r.wins} / {r.losses} / {r.ties}</td></tr>)}</tbody></table>
     <p className="label sec">Weight = clamp(0.65, 1.15, 2×(W+3)/(W+L+6)). It never loosens risk limits.</p>
-    {s.updates.length ? <table className="tbl rows"><thead><tr><th scope="col">When</th><th scope="col">Trade</th><th scope="col">Outcome</th><th scope="col" className="num">Before → after</th></tr></thead><tbody>{s.updates.map((u: any) => <tr key={u.id}><td data-label="When">{et(u.effective_at)}</td><td data-label="Trade">{u.symbol}{u.confounded ? " (forced exit)" : ""}</td><td data-label="Outcome">{u.outcome}</td><td data-label="Weight" className="num">{u.prior_weight} → {u.new_weight}</td></tr>)}</tbody></table> : <p className="empty">No completed trade has updated a source weight yet.</p>}
+    {s.updates.length ? <table className="tbl rows"><thead><tr><th scope="col">When</th><th scope="col">Trade</th><th scope="col">Outcome</th><th scope="col" className="num">Before → after</th></tr></thead><tbody>{s.updates.map((u: any) => <tr key={u.id}><td data-label="When">{et(u.effective_at)}</td><td data-label="Trade">{u.symbol}{u.confounded ? " (forced exit)" : ""}</td><td data-label="Outcome">{u.outcome}</td><td data-label="Weight" className="num">{u.prior_weight} → {u.new_weight}</td></tr>)}</tbody></table> : <p className="empty">Learning ready — awaiting the first completed trade. Each closed, reconciled trade updates its source weight exactly once (tested).</p>}
   </div>);
 }
 function Policies({ p, base }: { p: any; base: string }) {
@@ -271,6 +274,30 @@ function ago(s: number) { return s < 90 ? `${Math.round(s)} s ago` : s < 5400 ? 
 const REASON: Record<string, string> = { score_below_75: "Score below the 75 entry bar", quote_not_in_source: "Quote not found in the source", not_material_event: "Not a material event", contract_threshold_unverified: "Contract size unverified", invalid_model_output: "Model answer failed validation", entered: "Passed every check: order placed", volume_history_insufficient: "Too little trading history", median_dollar_volume_below_20m: "Too thinly traded", spread_over_35bps: "Bid-ask spread too wide", price_below_5: "Price below $5", stale_quote: "Quote too old", no_two_sided_quote: "No two-sided quote", max_positions: "Position limit reached" };
 const reason = (r: string) => REASON[r] ?? (r.startsWith("model:") ? `Model: ${r.slice(6).replace(/_/g, " ")}` : r.startsWith("direction_") ? `Direction ${r.slice(10)}, not positive` : r.startsWith("link_") ? "Original link could not be verified" : r.replace(/_/g, " "));
 
+/** Historical compliance, separate from current health: a healthy heartbeat never hides a late report. */
+function ReportHealth({ last, next }: { last: any; next: any }) {
+  const late = last && (last.late || last.subject?.includes("(late)"));
+  return (<>
+    <div className="subhead"><h3>Report health</h3>{last && <span className={`chip ${!last.accepted_at ? "warn" : late ? "warn" : "ok"}`}>{!last.accepted_at ? (last.send_status ?? "not sent") : late ? "Last one late" : "On time"}</span>}</div>
+    {last ? <p className="label" style={{ margin: "0 0 4px" }}>Session {last.session_date}: due {last.due_at ? et(last.due_at) : "unknown"}, {last.accepted_at ? `accepted by Gmail SMTP ${et(last.accepted_at)}` : `not yet accepted (${last.send_status ?? "not queued"})`} · {last.attempts ?? 0} attempt(s).</p>
+      : <p className="label" style={{ margin: "0 0 4px" }}>No report sent yet.</p>}
+    <p className="label" style={{ margin: "0 0 12px" }}>{next ? `Next report: session ${next.session_date}, scheduled ${et(next.send_at)} (${ist(next.send_at)} IST), 45 min before the open; watchdog alarm at open −20 min.` : "No further pilot session needs a report."}</p>
+  </>);
+}
+
+/** Every stored story in exactly one state. Units: stories; the residual must be zero. */
+function Funnel({ p }: { p: any }) {
+  const wait = p.states.find((x: any) => x.state === "awaiting_decision");
+  return (
+    <section className="sec panel" aria-labelledby="fun-h">
+      <PH id="fun-h" icon="layers" title="News processing funnel" end={<span className="label">{p.events} stories stored · {p.fresh} under 24 h old · unexplained {p.residual}</span>} />
+      <p className="label" style={{ margin: "0 0 12px" }}>{wait ? `${wait.n} waiting in the queue; oldest first seen ${et(wait.oldest_seen)}.` : "Queue empty: every stored story has a recorded decision."} {p.modelInvalid.length ? `AI answers unusable: ${p.modelInvalid.map((m: any) => `${m.n} × ${m.reason_code.replace("invalid_model_output:", "") || "unknown"}`).join(", ")}.` : "No unusable AI answers."}</p>
+      <div className="scroll-x"><table className="tbl rows"><thead><tr><th scope="col">State</th><th scope="col" className="num">Stories</th><th scope="col" className="num">Share</th><th scope="col">Oldest first seen</th></tr></thead>
+        <tbody>{p.states.map((x: any) => (<tr key={x.state}><td data-label="State">{STATE_LABEL[x.state] ?? x.state}</td><td data-label="Stories" className="num">{x.n}</td><td data-label="Share" className="num">{p.events ? ((x.n / p.events) * 100).toFixed(1) : "0.0"}%</td><td data-label="Oldest first seen">{et(x.oldest_seen)}</td></tr>))}</tbody></table></div>
+    </section>
+  );
+}
+
 /** What the language model concluded about each analysed story, next to the rule that decided the outcome. */
 function AiDecisions({ a, seen }: { a: any; seen: number }) {
   return (
@@ -282,7 +309,7 @@ function AiDecisions({ a, seen }: { a: any; seen: number }) {
           <span className="avatar" aria-hidden="true">{String(r.symbol ?? "—").slice(0, 4)}</span>
           <div className="grow">
             <div className="t"><a href={r.url} target="_blank" rel="noreferrer noopener">{r.title}</a></div>
-            <div className="d">{r.symbol} · {String(r.source_id).replace("alpaca:", "")} · published {et(r.published_at)} · decided {et(r.decided_at)}{r.ai?.promptVersion ? ` · prompt ${r.ai.promptVersion}` : ""}</div>
+            <div className="d">{r.symbol} · {String(r.source_id).replace("alpaca:", "")} · published {et(r.published_at)} · decided {et(r.decided_at)}{r.ai?.promptVersion ? ` · prompt ${r.ai.promptVersion}` : ""}{r.ai?.model ? ` · ${r.ai.model}` : ""}</div>
             {r.ai ? <dl className="ai-dl">
               <div><dt>Model read</dt><dd>{r.ai.category}, {r.ai.direction}, {r.ai.material ? "material" : "not material"}</dd></div>
               {r.ai.quote && <div><dt>Evidence quoted</dt><dd>“{r.ai.quote}”</dd></div>}

@@ -11,7 +11,7 @@ import { processInbox, ensureBasePolicy, loadPolicy } from "./mail/policy.ts";
 import { freezeReport } from "./mail/report.ts";
 import { syncCalendar, loadSessions, sessionAt, pilotSessions, entryCutoff, reportTime, etDateOf, MIN, SOURCE_REFRESH_LEAD_MIN, type Session } from "./jobs/calendar.ts";
 import { reconcile } from "./broker/reconcile.ts";
-import { resolveUnknown } from "./broker/dispatch.ts";
+import { resolveUnknown, recoverReserved } from "./broker/dispatch.ts";
 import { runExits } from "./broker/exits.ts";
 import { fetchNews } from "./feeds/alpaca.ts";
 import { fetchSecEvents } from "./feeds/sec.ts";
@@ -79,6 +79,7 @@ export async function tickFast(d: Deps) {
     // Broker first: exits must not depend on mail, model or news.
     let rec: Awaited<ReturnType<typeof reconcile>> | null = null;
     try {
+      const stranded = await recoverReserved(db, env, d.broker); if (stranded.sells || stranded.buys) log.stranded = stranded;
       await resolveUnknown(db, env, d.broker);
       rec = await reconcile({ db, env, broker: d.broker, expectedAccountId: cfg.EXPECTED_PAPER_ACCOUNT_ID!, pilotStart: cfg.PILOT_START_ET, pilotEnd: cfg.PILOT_END_ET, maxHoldingSessions: async () => policy.params.maxHoldingSessions, now: () => now });
       const clock = await d.broker.clock();
@@ -110,6 +111,14 @@ export async function tickFast(d: Deps) {
       }
     }
     try { await drainOutbox(db, env, cfg.GMAIL_ADDRESS!, d.send, d.checkSent); } catch (e: any) { log.outboxError = String(e?.message ?? e).slice(0, 200); }
+    // Report watchdog: by open-20m the session's report must be SMTP-accepted; otherwise a visible incident until it is.
+    for (const s of pilotSessions(sessions, cfg.PILOT_START_ET, cfg.PILOT_END_ET)) {
+      if (now < new Date(s.open_utc.getTime() - REPORT_WATCH_MIN * MIN) || now >= s.close_utc) continue;
+      const ok = await one(db, "select 1 from outbox where env=$1 and dedupe_key=$2 and status='accepted'", [env, `report:${s.session_date}`]);
+      const key = `report_late:${s.session_date}`;
+      if (ok) await resolveIncident(db, env, key);
+      else { log.reportLate = s.session_date; await openIncident(db, env, { key, severity: now >= s.open_utc ? "critical" : "warn", dependency: "gmail-smtp", message: `Pre-open report for ${s.session_date} not accepted by SMTP ${now >= s.open_utc ? "before the open" : "by open-20m"}`, effect: "Report will be sent and labelled late as soon as possible; trading is unaffected" }); }
+    }
     await accrueCosts(db, env, etDateOf(now), cfg);
     await beat(db, "worker_fast", true, log);
     return log;
@@ -117,13 +126,14 @@ export async function tickFast(d: Deps) {
 }
 
 /** News loop: ingest from 90 min before open through the entry cutoff; process only while entries are allowed. */
+export const REPORT_WATCH_MIN = 20;
 export async function tickNews(d: Deps, maxEvents = 4) {
   const { db, env, cfg } = d;
   const now = d.now();
   const sessions = await loadSessions(db);
   const s = sessions.find((x) => x.session_date >= cfg.PILOT_START_ET && x.session_date <= cfg.PILOT_END_ET && now >= new Date(x.open_utc.getTime() - SOURCE_REFRESH_LEAD_MIN * MIN) && now < entryCutoff(x));
   if (!s) return { idle: "outside source window" };
-  if (!(await lease(db, "news", d.owner, 110))) return { busy: true };
+  if (!(await lease(db, "news", d.owner, 180))) return { busy: true }; // > 80 s decision budget + one model call
   const corr = corrId();
   const out: Record<string, unknown> = {};
   try {

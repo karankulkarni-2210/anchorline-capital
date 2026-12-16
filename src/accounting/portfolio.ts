@@ -1,3 +1,4 @@
+import { EVENT_STATE_SQL } from "./funnel.ts";
 import type { Db } from "../db/index.ts";
 import { one } from "../db/index.ts";
 import { D, Decimal } from "../money.ts";
@@ -124,6 +125,18 @@ export async function aiDecisions(db: Db, env = "pilot") {
   return { recent, ...stats };
 }
 
+/** Every stored event in exactly one state, with the oldest still waiting; plus the next report's schedule. */
+export async function pipelineHealth(db: Db, env = "pilot") {
+  const [states, totals, next, invalid] = await Promise.all([
+    db.query<any>(`select ${EVENT_STATE_SQL} state, count(*)::int n, min(e.first_seen_at) oldest_seen from events e left join decisions d on d.event_id=e.id and d.env=e.env where e.env=$1 group by 1 order by 2 desc`, [env]),
+    one<any>(db, "select count(*)::int events, count(*) filter (where published_at > now()-interval '24 hours')::int fresh from events where env=$1", [env]),
+    one<any>(db, `select s.session_date::text session_date, s.open_utc, s.open_utc - interval '45 minutes' send_at from sessions s
+      where s.close_utc > now() and not exists (select 1 from outbox o where o.env=$1 and o.dedupe_key='report:'||s.session_date::text and o.status='accepted') order by s.session_date limit 1`, [env]),
+    db.query<any>("select reason_code, count(*)::int n from decisions where env=$1 and reason_code like 'invalid_model_output%' group by 1 order by 2 desc", [env]),
+  ]);
+  return { states, events: totals.events, fresh: totals.fresh, residual: totals.events - states.reduce((a: number, r: any) => a + r.n, 0), nextReport: next, modelInvalid: invalid };
+}
+
 export async function sourceHistory(db: Db, env = "pilot") {
   const sources = await db.query<any>("select id, label, kind, weight, wins, losses, ties, version, updated_at from sources order by id");
   const updates = await db.query<any>("select su.*, c.symbol from source_updates su join cycles c on c.id=su.cycle_id where su.env=$1 order by su.effective_at desc", [env]);
@@ -157,7 +170,7 @@ export async function costs(db: Db, env = "pilot") {
 }
 
 export async function reports(db: Db, env = "pilot") {
-  return db.query<any>("select r.session_date::text session_date, r.status_label, r.subject, r.frozen_at, o.status send_status, o.accepted_at, o.attempts from reports r left join outbox o on o.report_id=r.id where r.env=$1 order by r.session_date desc", [env]);
+  return db.query<any>("select r.session_date::text session_date, r.status_label, r.subject, r.frozen_at, o.status send_status, o.accepted_at, o.attempts, s.open_utc - interval '45 minutes' due_at, o.accepted_at > s.open_utc - interval '45 minutes' + interval '5 minutes' late from reports r left join outbox o on o.report_id=r.id left join sessions s on s.session_date=r.session_date where r.env=$1 order by r.session_date desc", [env]);
 }
 
 export async function health(db: Db, env = "pilot") {

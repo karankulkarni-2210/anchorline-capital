@@ -4,6 +4,7 @@ import type { Alpaca } from "../broker/paper.ts";
 import type { RawEvent } from "../feeds/alpaca.ts";
 import { canonicalUrl, verifyLink, type LinkCheck } from "../feeds/verify.ts";
 import { callModel, ModelUnavailable, type ModelCtx } from "../ai/gemini.ts";
+import { originOf } from "../feeds/alpaca.ts";
 import { NEWS_SYSTEM, NEWS_JSON_SCHEMA, NewsOut, PROMPT_VERSION, grounded } from "../ai/schemas.ts";
 import { score } from "./score.ts";
 import { sizeBuy } from "../risk/size.ts";
@@ -14,6 +15,8 @@ import { openIncident, resolveIncident, audit } from "../incidents.ts";
 import type { PolicyParams } from "../policy/reducer.ts";
 
 export const UNIVERSE_VERSION = "universe-v1";
+/** Events examined per pass: cheap checks only; model calls stay capped by maxEvents. */
+export const PASS_LIMIT = 120;
 export const MAX_AGE_H = 24, MAX_SPREAD_BPS = 35, MIN_MEDIAN_DV = 20_000_000, MIN_PRICE = 5, QUOTE_MAX_AGE_S = 30, FEE_CUSHION = 1, LIMIT_BUFFER = "0.001";
 const NOT_COMMON = /\b(ETF|ETN|Fund|Trust|Warrant|Warrants|Units?|Rights?|Notes?|Preferred|Depositary|SPAC|Acquisition Corp)\b/i;
 
@@ -57,9 +60,15 @@ export async function processEvents(c: EntryCtx) {
     where e.env=$1 and e.published_at < $2 and not exists (select 1 from decisions d where d.event_id=e.id)
     on conflict (env, event_id, symbol) do nothing returning id`, [env, staleCut]);
   if (stale.length) funnel.stale = stale.length;
-  const pending = await db.query<any>(`select e.* from events e where e.env=$1 and not exists (select 1 from decisions d where d.event_id=e.id) order by e.published_at desc limit $2`, [env, c.maxEvents * 4]);
+  const pending = await db.query<any>(`select e.* from events e where e.env=$1 and not exists (select 1 from decisions d where d.event_id=e.id) order by e.published_at desc limit $2`, [env, PASS_LIMIT]);
   let modelCalls = 0;
+  const wallStart = Date.now();
   for (const ev of pending) {
+    // Keep each pass inside its 180 s lease: after 45 s no new model calls (cheap rejections continue), after 80 s stop.
+    if (Date.now() - wallStart > 80_000) { bump("pass_time_budget"); break; }
+    // Origin is derived from the article URL at decision time, so events stored before origin tracking (16 Dec, before
+    // 11:25 ET) are judged by their real publisher. The stored event row is never rewritten.
+    if (ev.kind === "news") { const origin = originOf(ev.url, String(ev.source_id).replace(/^alpaca:/, "")); if (origin !== ev.source_id) { ev.source_id = origin; await db.query("insert into sources(id, label, kind) values ($1,$1,'reporting') on conflict do nothing", [origin]); } }
     const ageH = (c.now.getTime() - new Date(ev.published_at).getTime()) / 3600_000;
     const dupe = await one(db, "select 1 from events where env=$1 and fingerprint=$2 and id<$3", [env, ev.fingerprint, ev.id]);
     if (dupe) { bump("duplicate"); await decide(db, env, ev, null, "skip", "duplicate_event"); continue; }
@@ -74,7 +83,9 @@ export async function processEvents(c: EntryCtx) {
     if (held) { bump("already_held"); await decide(db, env, ev, symbol, "skip", "no_pyramiding"); continue; }
     const asset = await c.broker.asset(symbol);
     if (!asset || !asset.tradable || asset.status !== "active" || asset.class !== "us_equity" || /OTC/i.test(asset.exchange) || NOT_COMMON.test(asset.name ?? "")) { bump("not_universe"); await decide(db, env, ev, symbol, "skip", "outside_universe", { operands: { universe: UNIVERSE_VERSION, exchange: asset?.exchange, name: asset?.name } }); continue; }
-    if (modelCalls >= c.maxEvents) break; // bounded model spend per pass; the rest wait (still fresh-checked next pass)
+    // Bounded model spend per pass. Model-eligible events wait undecided (newest first next pass) while cheap
+    // deterministic rejections keep being decided, so one pass never stalls the queue (16 Dec: 390 events waited).
+    if (modelCalls >= c.maxEvents || Date.now() - wallStart > 45_000) { bump("awaiting_model_budget"); continue; }
     modelCalls++;
     let res;
     try {
@@ -85,11 +96,11 @@ export async function processEvents(c: EntryCtx) {
       throw e;
     }
     const out = res.output;
-    if (!out) { bump("invalid_model_output"); await decide(db, env, ev, symbol, "skip", "invalid_model_output", { modelCallId: res.callId }); continue; }
+    if (!out) { bump("invalid_model_output"); await decide(db, env, ev, symbol, "skip", `invalid_model_output:${res.error ?? "UNKNOWN"}`.slice(0, 80), { modelCallId: res.callId }); continue; }
     // The model's reasoning is kept on the decision itself (news-derived text only), so the read-only dashboard can show
     // AI evidence for every analysed story without reading model_calls, which also holds mail-derived policy calls.
     const cut = (x: string | null) => (x === null ? null : String(x).slice(0, 400));
-    const ai = { verdict: out.verdict, category: out.category, direction: out.direction, material: out.materialEvent, quote: cut(out.quote), mechanism: cut(out.mechanism), invalidation: cut(out.invalidation), uncertainty: cut(out.uncertainty), reasonCode: out.reasonCode, promptVersion: PROMPT_VERSION.news };
+    const ai = { verdict: out.verdict, category: out.category, direction: out.direction, material: out.materialEvent, quote: cut(out.quote), mechanism: cut(out.mechanism), invalidation: cut(out.invalidation), uncertainty: cut(out.uncertainty), reasonCode: out.reasonCode, promptVersion: PROMPT_VERSION.news, model: c.model.model ?? null };
     const m = { modelCallId: res.callId, policyId: c.policyId, operands: { ai } };
     if (out.verdict !== "candidate" || out.issuerId !== symbol) { bump("model_skip"); await decide(db, env, ev, symbol, "skip", `model:${out.reasonCode}`.slice(0, 80), m); continue; }
     if (out.direction !== "positive") { bump("not_positive"); await decide(db, env, ev, symbol, "skip", `direction_${out.direction}`, m); continue; }
