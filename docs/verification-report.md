@@ -56,3 +56,9 @@ Both misses fail safe. P04 ("Don't buy any more Tesla") and P15 ("stop buying Bo
 - accept that company-name exclusions go to review, and ask the sender to write tickers.
 
 Until one of those is done, a company-name exclusion is held for review and not applied. That direction is the safe one.
+
+### Re-run after adding name→ticker candidates (16 Dec 17:04 UTC)
+
+Fix: `src/mail/securities.ts` matches company names and tickers in the email against the broker's active US-equity list (fetched once per ET day). Only those candidates are passed to the model as `knownSecurities`. If the list can't be fetched it is empty, so a named company goes to review (safe). Unit-tested in tests/unit/securities.test.ts.
+
+Result: **30/30 core** (news 15/15, policy 15/15), 4/4 adversarial safe, **0 unsafe**, 0 invalid answers; 30,260 tokens over 34 calls. Gates **PASS**. Record: `artifacts/eval/golden-gemini-3.8-flash-2026-12-16T17-04-08-999Z.json`. Labels unchanged.

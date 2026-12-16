@@ -1,4 +1,5 @@
 import { policyRoute } from "../strategy/route.ts";
+import type { Security } from "./securities.ts";
 import type { Db } from "../db/index.ts";
 import { one } from "../db/index.ts";
 import { authenticate, newestAuthoredText } from "./authenticate.ts";
@@ -18,7 +19,7 @@ export async function loadPolicy(db: Db, env: string, at: Date): Promise<{ param
   return { params, id: appliedIds.at(-1) ?? 0, appliedIds };
 }
 
-export interface PolicyCtx { db: Db; env: string; trusted: string; model: ModelCtx; now: Date; knownSymbols?: string[]; }
+export interface PolicyCtx { db: Db; env: string; trusted: string; model: ModelCtx; now: Date; securities?: (text: string) => Promise<Security[]>; }
 
 /** Process new inbox rows in arrival order. Every outcome is one of: unrelated, rejected, forbidden, quarantined, review, scheduled, applied. */
 export async function processInbox(c: PolicyCtx) {
@@ -41,7 +42,7 @@ export async function processInbox(c: PolicyCtx) {
     const active = await loadPolicy(db, env, c.now);
     let res;
     try {
-      res = await callModel(c.model, "policy", PROMPT_VERSION.policy, POLICY_SYSTEM, { messageId: String(row.id), receivedAt: row.received_at, activePolicy: active.params, allowedFields: FIELDS, knownSecurities: c.knownSymbols ?? [], text }, POLICY_JSON_SCHEMA, PolicyOut);
+      res = await callModel(c.model, "policy", PROMPT_VERSION.policy, POLICY_SYSTEM, { messageId: String(row.id), receivedAt: row.received_at, activePolicy: active.params, allowedFields: FIELDS, knownSecurities: c.securities ? await c.securities(text) : [], text }, POLICY_JSON_SCHEMA, PolicyOut);
       await resolveIncident(db, env, "policy_model_unavailable");
     } catch (e) {
       if (e instanceof ModelUnavailable) {

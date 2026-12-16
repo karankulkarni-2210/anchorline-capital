@@ -8,6 +8,7 @@ import type { Sender, SentChecker } from "./mail/smtp.ts";
 import { pollInbox } from "./mail/imap.ts";
 import { drainOutbox } from "./mail/smtp.ts";
 import { processInbox, ensureBasePolicy, loadPolicy } from "./mail/policy.ts";
+import { matchSecurities } from "./mail/securities.ts";
 import { freezeReport } from "./mail/report.ts";
 import { syncCalendar, loadSessions, sessionAt, pilotSessions, entryCutoff, reportTime, etDateOf, MIN, SOURCE_REFRESH_LEAD_MIN, type Session } from "./jobs/calendar.ts";
 import { reconcile } from "./broker/reconcile.ts";
@@ -92,7 +93,7 @@ export async function tickFast(d: Deps) {
       if (!/account mismatch/.test(log.brokerError as string)) await openIncident(db, env, { key: "broker_unreachable", severity: "warn", dependency: "alpaca", message: log.brokerError as string, effect: "New entries blocked; exits retried every minute", nextRetryAt: new Date(now.getTime() + MIN) });
     }
     try { log.mail = await pollInbox(db, env, d.mail, cfg.PILOT_START_ET, cfg.KARTHIK_EMAIL); } catch (e: any) { log.mailError = String(e?.message ?? e).slice(0, 200); }
-    try { log.policy = await processInbox({ db, env, trusted: cfg.KARTHIK_EMAIL, model: d.model, now }); } catch (e: any) { log.policyError = String(e?.message ?? e).slice(0, 200); }
+    try { log.policy = await processInbox({ db, env, trusted: cfg.KARTHIK_EMAIL, model: d.model, now, securities: (text) => securitiesFor(d, now, text) }); } catch (e: any) { log.policyError = String(e?.message ?? e).slice(0, 200); }
     const active = await loadPolicy(db, env, now);
     if (rec) {
       const gate = await entryGate(d, sessions, now, active.params);
@@ -127,6 +128,13 @@ export async function tickFast(d: Deps) {
 
 /** News loop: ingest from 90 min before open through the entry cutoff; process only while entries are allowed. */
 export const REPORT_WATCH_MIN = 20;
+// Broker asset list, refreshed once per ET day. On failure the list is empty, so a named company goes to review (safe).
+let assetCache: { day: string; assets: any[] } | null = null;
+async function securitiesFor(d: Deps, now: Date, text: string) {
+  const day = etDateOf(now);
+  if (assetCache?.day !== day) { try { assetCache = { day, assets: await d.broker.assets() }; } catch { return []; } }
+  return matchSecurities(text, assetCache.assets);
+}
 export async function tickNews(d: Deps, maxEvents = 4) {
   const { db, env, cfg } = d;
   const now = d.now();

@@ -15,6 +15,7 @@ export interface Alpaca {
   cancelOrder(id: string): Promise<void>;
   fills(after: string, pageToken?: string): Promise<any[]>;
   asset(symbol: string): Promise<any | null>;
+  assets(): Promise<any[]>;
   latestQuote(symbol: string): Promise<any | null>;
   latestTrade(symbol: string): Promise<any | null>;
   dailyBars(symbol: string, start: string, end: string): Promise<any[]>;
@@ -50,6 +51,7 @@ export function alpaca(keyId: string, secret: string, feed: "iex" | "sip", fetch
     cancelOrder: async (id) => { await call("trading", `/v2/orders/${encodeURIComponent(id)}`, { method: "DELETE" }, true); },
     fills: (after, pageToken) => call("trading", `/v2/account/activities/FILL${q({ after, direction: "asc", page_size: "100", ...(pageToken ? { page_token: pageToken } : {}) })}`),
     asset: (s) => call("trading", `/v2/assets/${encodeURIComponent(s)}`, {}, true),
+    assets: () => call("trading", `/v2/assets${q({ status: "active", asset_class: "us_equity" })}`),
     latestQuote: async (s) => (await call("data", `/v2/stocks/${encodeURIComponent(s)}/quotes/latest${q({ feed })}`, {}, true))?.quote ?? null,
     latestTrade: async (s) => (await call("data", `/v2/stocks/${encodeURIComponent(s)}/trades/latest${q({ feed })}`, {}, true))?.trade ?? null,
     // Completed-session daily bars are older than 15 minutes, so the consolidated SIP history is used for volume.

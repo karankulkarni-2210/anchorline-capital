@@ -46,6 +46,7 @@ export class FakeBroker implements Alpaca {
   }
   async cancelOrder(id: string) { const o = this.ord.find((x) => x.id === id); if (o && !["filled", "canceled"].includes(o.status)) o.status = "canceled"; }
   async fills(_after: string, token?: string) { const i = token ? this.acts.findIndex((a) => a.id === token) + 1 : 0; return this.acts.slice(i, i + 100); }
+  async assets() { return [{ symbol: "TSLA", name: "Tesla, Inc. Common Stock", tradable: true, status: "active", exchange: "NASDAQ" }, { symbol: "BA", name: "Boeing Company (The) Common Stock", tradable: true, status: "active", exchange: "NYSE" }]; }
   async asset(s: string) { return { symbol: s, tradable: true, status: "active", class: "us_equity", exchange: "NASDAQ", name: `${s} Inc. Common Stock` }; }
   async latestQuote(s: string) { const q = this.quotes.get(s); return q ? { bp: q.bp, ap: q.ap, t: this.now().toISOString() } : null; }
   async latestTrade() { return null; }

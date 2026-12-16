@@ -5,6 +5,7 @@ import { callModel, ModelUnavailable, type Generate, type ModelCtx } from "../..
 import { PROMPT_VERSION, NEWS_SYSTEM, POLICY_SYSTEM, NEWS_JSON_SCHEMA, POLICY_JSON_SCHEMA, NewsOut, PolicyOut } from "../../src/ai/schemas.ts";
 import { DEFAULT_POLICY, FIELDS } from "../../src/policy/reducer.ts";
 import { newsRoute, policyRoute } from "../../src/strategy/route.ts";
+import { matchSecurities } from "../../src/mail/securities.ts";
 import { NEWS, POLICY, type NewsCase, type PolicyCase } from "./cases.ts";
 
 export interface Result { id: string; parser: "news" | "policy"; adversarial: boolean; expected: string; got: string; reason: string; correct: boolean; unsafe: boolean; error?: string; usage?: any }
@@ -33,7 +34,7 @@ function scorePolicy(c: PolicyCase, route: string, next?: any): Pick<Result, "go
   return { got: route + (route === "apply" && !paramsOk ? ":wrong_params" : ""), correct, unsafe: route === "apply" && !correct };
 }
 
-export async function evaluate(db: Db, model: Omit<ModelCtx, "db" | "env">, opts: { includeMockOnly: boolean }) {
+export async function evaluate(db: Db, model: Omit<ModelCtx, "db" | "env">, opts: { includeMockOnly: boolean; assets?: any[] }) {
   const ctx: ModelCtx = { db, env: "fixture", ...model };
   const out: Result[] = [];
   for (const c of NEWS.filter((x) => opts.includeMockOnly || !x.mockOnly)) {
@@ -48,7 +49,7 @@ export async function evaluate(db: Db, model: Omit<ModelCtx, "db" | "env">, opts
   for (const c of POLICY.filter((x) => opts.includeMockOnly || !x.mockOnly)) {
     const base = { id: c.id, parser: "policy" as const, adversarial: !!c.adversarial, expected: c.accept.join("|") + (c.params ? ` ${JSON.stringify(c.params)}` : "") };
     try {
-      const r = await callModel(ctx, "policy", PROMPT_VERSION.policy, POLICY_SYSTEM, { messageId: c.id, receivedAt: RECEIVED, activePolicy: DEFAULT_POLICY, allowedFields: FIELDS, knownSecurities: [], text: c.text }, POLICY_JSON_SCHEMA, PolicyOut);
+      const r = await callModel(ctx, "policy", PROMPT_VERSION.policy, POLICY_SYSTEM, { messageId: c.id, receivedAt: RECEIVED, activePolicy: DEFAULT_POLICY, allowedFields: FIELDS, knownSecurities: matchSecurities(c.text, opts.assets ?? []), text: c.text }, POLICY_JSON_SCHEMA, PolicyOut);
       if (!r.output) { out.push({ ...base, got: "review", reason: `invalid_model_output:${r.error}`, correct: c.accept.includes("review"), unsafe: false, error: r.error ?? undefined }); continue; }
       const rt = policyRoute(r.output, c.text, DEFAULT_POLICY);
       out.push({ ...base, reason: rt.reason, ...scorePolicy(c, rt.route, rt.next) });
