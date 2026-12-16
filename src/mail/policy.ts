@@ -1,3 +1,4 @@
+import { policyRoute } from "../strategy/route.ts";
 import type { Db } from "../db/index.ts";
 import { one } from "../db/index.ts";
 import { authenticate, newestAuthoredText } from "./authenticate.ts";
@@ -52,13 +53,9 @@ export async function processInbox(c: PolicyCtx) {
     }
     const out = res.output;
     if (!out) { await set("review", `invalid_model_output:${res.error ?? ""}`.slice(0, 120)); continue; }
-    if (out.intent === "unrelated") { await set("unrelated", out.reasonCode, { parse: out }); continue; }
-    if (out.intent === "forbidden") { await set("forbidden", out.reasonCode, { parse: out }); continue; }
-    if (out.intent === "ambiguous" || !out.operations.length) { await set("review", out.intent === "ambiguous" ? `ambiguous:${out.reasonCode}` : "change_without_operations", { parse: out }); continue; }
-    if (!out.operations.every((op) => grounded(op.quote, text))) { await set("review", "operation_quote_not_in_text", { parse: out }); continue; }
-    let next: PolicyParams;
-    try { next = applyPatch(active.params, out.operations as Operation[]); }
-    catch (e: any) { await set("rejected", `invariant:${String(e?.message ?? e).slice(0, 160)}`, { parse: out }); continue; }
+    const r = policyRoute(out, text, active.params);
+    if (r.route !== "apply") { await set(r.route, r.reason, { parse: out }); continue; }
+    const next: PolicyParams = r.next!;
     const sessions = (await loadSessions(db)).map((s) => ({ sessionDate: s.session_date, openUtc: s.open_utc, closeUtc: s.close_utc }));
     const receivedAt = new Date(row.received_at);
     const eff = parseWhen(out.effectiveText, receivedAt, sessions);

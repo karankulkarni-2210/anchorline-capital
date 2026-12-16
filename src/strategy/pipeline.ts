@@ -5,6 +5,7 @@ import type { RawEvent } from "../feeds/alpaca.ts";
 import { canonicalUrl, verifyLink, type LinkCheck } from "../feeds/verify.ts";
 import { callModel, ModelUnavailable, type ModelCtx } from "../ai/gemini.ts";
 import { originOf } from "../feeds/alpaca.ts";
+import { newsRoute } from "./route.ts";
 import { NEWS_SYSTEM, NEWS_JSON_SCHEMA, NewsOut, PROMPT_VERSION, grounded } from "../ai/schemas.ts";
 import { score } from "./score.ts";
 import { sizeBuy } from "../risk/size.ts";
@@ -102,11 +103,12 @@ export async function processEvents(c: EntryCtx) {
     const cut = (x: string | null) => (x === null ? null : String(x).slice(0, 400));
     const ai = { verdict: out.verdict, category: out.category, direction: out.direction, material: out.materialEvent, quote: cut(out.quote), mechanism: cut(out.mechanism), invalidation: cut(out.invalidation), uncertainty: cut(out.uncertainty), reasonCode: out.reasonCode, promptVersion: PROMPT_VERSION.news, model: c.model.model ?? null };
     const m = { modelCallId: res.callId, policyId: c.policyId, operands: { ai } };
-    if (out.verdict !== "candidate" || out.issuerId !== symbol) { bump("model_skip"); await decide(db, env, ev, symbol, "skip", `model:${out.reasonCode}`.slice(0, 80), m); continue; }
-    if (out.direction !== "positive") { bump("not_positive"); await decide(db, env, ev, symbol, "skip", `direction_${out.direction}`, m); continue; }
-    if (!grounded(out.quote, ev.excerpt)) { bump("ungrounded"); await decide(db, env, ev, symbol, "veto", "quote_not_in_source", m); continue; }
-    const material = out.materialEvent && (out.category === "guidance" || out.category === "regulatory");
-    if (!material) { bump("not_material"); await decide(db, env, ev, symbol, "skip", out.category === "contract" ? "contract_threshold_unverified" : "not_material_event", m); continue; }
+    const r = newsRoute(out, symbol, ev.excerpt);
+    if (r.route !== "proceed") {
+      bump(r.reason.startsWith("model:") ? "model_skip" : r.reason.startsWith("direction_") ? "not_positive" : r.reason === "quote_not_in_source" ? "ungrounded" : "not_material");
+      await decide(db, env, ev, symbol, r.route, r.reason, m); continue;
+    }
+    const material = r.material;
     const link: LinkCheck = await (c.verify ?? verifyLink)(ev.url, out.quote!, c.secUa, c.fetchImpl);
     await db.query("update events set link_status=$2, link_checked_at=now() where id=$1", [ev.id, link.ok ? "ok" : "failed"]);
     if (!link.ok) { bump("link_unverified"); await decide(db, env, ev, symbol, "skip", `link_${link.reason}`, m); continue; }
