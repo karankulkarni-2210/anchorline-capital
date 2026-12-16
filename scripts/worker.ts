@@ -46,7 +46,12 @@ if (once) {
 if (process.platform === "darwin") spawn("caffeinate", ["-is", "-w", String(process.pid)], { stdio: "ignore", detached: true }).unref();
 
 const stop = new AbortController();
-for (const sig of ["SIGINT", "SIGTERM"] as const) process.once(sig, () => { say(`${sig}: finishing the current tick, then stopping`); stop.abort(); });
+for (const sig of ["SIGINT", "SIGTERM"] as const) process.once(sig, () => {
+  say(`${sig}: finishing the current tick, then stopping`); stop.abort();
+  // A tick hung on a dead DB socket never finishes (16 Dec 12:08 ET). Stop anyway after 30 s: reserved orders are
+  // recovered on the next start (recoverReserved) and leases expire on their own.
+  setTimeout(() => { say(`${sig}: tick still running after 30 s; forcing exit`); process.exit(0); }, 30_000).unref();
+});
 // A tick stuck for 4 min (hung DB socket) exits non-zero; the npm loop restarts the worker in 15 s with fresh connections.
 const restart = (name: string) => (ms: number) => { say(`${name} WATCHDOG: tick running ${Math.round(ms / 1000)} s; restarting worker`); process.exit(3); };
 await Promise.all([
